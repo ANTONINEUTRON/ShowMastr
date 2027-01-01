@@ -1,4 +1,4 @@
-# The Ugly Sweater Show
+# Tough Cookie
 
 **Your own game show, with your own terrible host.** Built for [Fly.io Hack-mas 2026](https://fly.io/hackmas/).
 
@@ -17,6 +17,9 @@ Win a round and Chip knits a picture for it into your sweater. Lose and it's a l
 |---|---|---|
 | **Explain it badly** | Say it terribly without the banned words, while your friend guesses | Writes the secret, listens to you, catches banned words, rules on it |
 | **Do it on camera** | Thirty seconds to do something silly | Looks at one photo from each camera and says who did it better |
+| **Five clues** | Five clues, each easier than the last. Guess early to score more | Thinks of something and writes the clues |
+| **Sell it** | Thirty seconds to pitch a useless product | Invents the product, listens, decides if he'd buy it |
+| **Closest wins** | Both guess a number, and the nearest scores | Writes the question and insults the guesses |
 | **Quick quiz** | Three questions a round, and speed counts | Writes the questions to your theme and mocks the answers |
 
 ## Why Chip is an agent

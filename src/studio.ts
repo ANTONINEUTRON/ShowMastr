@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { BIT_RATE } from "./connectors.ts";
-import { both, GAMES, isRight, kindsOf, quick, ROUNDS, SECONDS, settle, slipped, stepsOf, winners, type Game, type Plan, type Player, type Result, type Step } from "./game.ts";
+import { both, CLUES, clueWorth, GAMES, isRight, kindsOf, nearest, numberIn, quick, ROUNDS, SECONDS, settle, slipped, stepsOf, winners, type Game, type Plan, type Player, type Result, type Step } from "./game.ts";
 import type { Host, Past } from "./host.ts";
 import type { Store } from "./store.ts";
 
@@ -10,7 +10,9 @@ export interface Room {
   code: string; made: number; players: Player[]; game: Game; rounds: number; theme: string;
   phase: Phase; plan: Plan | null; steps: Step[]; at: number; line: { words: string; sound: string | null } | null;
   began: number; until: number | null; result: Result | null; soFar: number[];
-  picks: ({ option: number; left: number } | null)[]; guesses: { by: number; words: string; right: boolean; left: number }[]; heard: string | null; shown: boolean[];
+  picks: ({ option: number; left: number } | null)[]; guesses: { by: number; words: string; right: boolean; left: number; clue: number }[]; heard: string | null; shown: boolean[];
+  /** How many clues are out, less one. */
+  clue: number; numbers: (number | null)[];
 }
 export interface Seat { past: Past[]; used: string[]; greeting: string | null }
 export class Refused extends Error {
@@ -57,7 +59,7 @@ export class Studio {
   open(seat: string, about: { name: string; game: string; rounds: number; theme: string }): Room {
     const game = GAMES.find((one) => one === about.game);
     if (!game || !ROUNDS.includes(about.rounds)) throw new Refused("Pick a game and how many rounds.", 400);
-    const room: Room = { code: randomBytes(9).toString("base64url"), made: Date.now(), players: [{ id: seat, name: about.name, chip: false, points: 0, patches: [] }], game, rounds: about.rounds, theme: about.theme, phase: "lobby", plan: null, steps: [], at: 0, line: null, began: 0, until: null, result: null, soFar: [0, 0], picks: [], guesses: [], heard: null, shown: [] };
+    const room: Room = { code: randomBytes(9).toString("base64url"), made: Date.now(), players: [{ id: seat, name: about.name, chip: false, points: 0, patches: [] }], game, rounds: about.rounds, theme: about.theme, phase: "lobby", plan: null, steps: [], at: 0, line: null, began: 0, until: null, result: null, soFar: [0, 0], picks: [], guesses: [], heard: null, shown: [], clue: 0, numbers: [] };
     this.rooms.set(room.code, room);
     this.keep(room);
     return room;
@@ -87,7 +89,7 @@ export class Studio {
     const turn = this.move(room, "writing");
     const { past, used } = this.tools.store.seat(room.players[0]!.id);
     const names = room.players.map(({ name }) => name);
-    const plan = await this.tools.host().plan({ kinds: kindsOf(room.game, room.rounds), theme: room.theme, players: names, past: past.filter((one) => one.with === names[1]).slice(0, 3), used });
+    const plan = await this.tools.host().plan({ kinds: kindsOf(room.game, room.rounds, past.length * 3), theme: room.theme, players: names, past: past.filter((one) => one.with === names[1]).slice(0, 3), used });
     if (this.stale(room, turn)) return;
     room.plan = plan;
     room.steps = stepsOf(plan, room.players);
@@ -99,9 +101,14 @@ export class Studio {
     const step = room.steps[at]!;
     if (at === 0 || step.round !== room.steps[at - 1]!.round) room.soFar = [0, 0];
     this.entries.set(room.code, [null, null]);
-    Object.assign(room, { at, result: null, picks: [null, null], guesses: [], heard: null, shown: [false, false] });
-    await this.speak(room, "intro", step.words, () => this.act(room));
+    Object.assign(room, { at, result: null, picks: [null, null], guesses: [], heard: null, shown: [false, false], clue: 0, numbers: [null, null] });
+    await this.speak(room, "intro", step.words, () => {
+      // Chip has just made his pitch, and he marks his own work.
+      if (step.kind === "sell" && room.players[step.by!]!.chip) return this.reveal(room, this.only(step.by!, 40 + Math.floor(Math.random() * 41)), "I was magnificent. I'd have given myself more, but the lawyers are watching.", null);
+      this.act(room);
+    });
   }
+  private only(place: number, points: number) { return [0, 1].map((i) => (i === place ? points : 0)); }
   /** Somebody is back, so a show that was waiting for them goes on. */
   back(room: Room) {
     if (!this.waiting.delete(room.code)) return;
@@ -122,11 +129,17 @@ export class Studio {
       const { correct } = step.question;
       this.later(room, turn, 3000 + Math.random() * 7000, () => this.choose(room, chip, Math.random() < 0.6 ? correct : (correct + 1 + Math.floor(Math.random() * 3)) % 4));
     }
+    if (step.mystery) {
+      const each = time / CLUES;
+      for (let clue = 1; clue < CLUES; clue++) this.later(room, turn, each * clue, () => { room.clue = clue; this.keep(room); });
+      if (chip >= 0 && Math.random() < 0.6) this.later(room, turn, each * (2.5 + Math.random() * 2.4), () => this.tryGuess(room, chip, step.mystery!.thing));
+    }
+    if (step.figure && chip >= 0) this.later(room, turn, 3000 + Math.random() * 6000, () => this.setNumber(room, chip, Math.round(step.figure!.answer * (step.figure!.unit ? 0.6 + Math.random() * 0.9 : 0.985 + Math.random() * 0.03))));
   }
   private left(room: Room) { return Math.max(0, (room.until ?? 0) - Date.now()); }
-  private now(room: Room, kind: Step["kind"]) {
+  private now(room: Room, ...kinds: Step["kind"][]) {
     const step = room.steps[room.at];
-    if (room.phase !== "act" || step?.kind !== kind) throw new Refused("Too late, that one's over.");
+    if (room.phase !== "act" || !step || !kinds.includes(step.kind)) throw new Refused("Too late, that one's over.");
     return step;
   }
 
@@ -142,20 +155,37 @@ export class Studio {
     this.keep(room);
   }
   guess(room: Room, seat: string, words: string) {
-    const step = this.now(room, "badly");
+    const step = this.now(room, "badly", "clues");
     const by = this.placeOf(room, seat);
+    if (step.mystery && room.guesses.some((one) => one.by === by && one.clue === room.clue)) throw new Refused("One guess for each clue. Wait for the next!");
     if (by === step.by) throw new Refused("You're explaining this one. No guessing!");
     if (room.guesses.length >= GUESSES) throw new Refused("That's enough guesses, superstar.", 429);
-    const right = isRight(words, step.secret!.thing);
-    room.guesses.push({ by, words, right, left: this.left(room) });
+    this.tryGuess(room, by, words);
+  }
+  private tryGuess(room: Room, by: number, words: string) {
+    const step = room.steps[room.at]!;
+    const right = isRight(words, (step.secret ?? step.mystery)!.thing);
+    room.guesses.push({ by, words, right, left: this.left(room), clue: room.clue });
     if (right) this.endAct(room); else this.keep(room);
+  }
+  number(room: Room, seat: string, words: string) {
+    this.now(room, "closest");
+    const said = numberIn(words);
+    if (said === null) throw new Refused("Chip needs a number, in digits.", 400);
+    this.setNumber(room, this.placeOf(room, seat), said);
+  }
+  private setNumber(room: Room, place: number, said: number) {
+    if (room.numbers[place] !== null) return;
+    room.numbers[place] = said;
+    if (room.numbers.every((one) => one !== null)) return this.endAct(room);
+    this.keep(room);
   }
   /** What the person explaining said, once their microphone has been listened to. */
   hear(room: Room, seat: string, words: string) {
     const step = room.steps[room.at];
-    if (step?.kind !== "badly" || (room.phase !== "act" && room.phase !== "judging") || this.placeOf(room, seat) !== step.by) throw new Refused("Chip isn't listening right now.");
+    if ((step?.kind !== "badly" && step?.kind !== "sell") || (room.phase !== "act" && room.phase !== "judging") || this.placeOf(room, seat) !== step.by) throw new Refused("Chip isn't listening right now.");
     room.heard ??= words;
-    if (room.phase === "judging" || room.players[1 - step.by!]!.chip) void this.judge(room); else this.keep(room);
+    if (step.kind === "sell" || room.phase === "judging" || room.players[1 - step.by!]!.chip) void this.judge(room); else this.keep(room);
   }
   show(room: Room, seat: string, entry: Exclude<Entry, null>) {
     const step = room.steps[room.at];
@@ -171,6 +201,8 @@ export class Studio {
   private endAct(room: Room) {
     const step = room.steps[room.at]!;
     if (step.kind === "quiz") return this.markQuiz(room, step);
+    if (step.kind === "clues") return this.markClues(room, step);
+    if (step.kind === "closest") return this.markClosest(room, step);
     const chipExplained = step.kind === "badly" && room.players[step.by!]!.chip;
     if (chipExplained || (step.kind === "badly" && room.heard !== null)) return void this.judge(room);
     // The last words and the photos are still on their way.
@@ -186,6 +218,21 @@ export class Studio {
     void this.reveal(room, points, `It's ${options[correct]}. ${who} ${aside}`, options[correct]!);
   }
 
+  private markClues(room: Room, { mystery }: Step) {
+    const found = room.guesses.find(({ right }) => right);
+    const thing = mystery!.thing;
+    if (!found) return void this.reveal(room, [0, 0], `It was: ${thing}. Five clues! I practically drew it for you.`, thing);
+    const clues = found.clue === 0 ? "one clue" : `${found.clue + 1} clues`;
+    void this.reveal(room, this.only(found.by, clueWorth(found.clue)), `It was: ${thing}. ${room.players[found.by]!.name} got it with ${clues}!`, thing);
+  }
+  private markClosest(room: Room, { figure }: Step) {
+    const { answer, unit, aside } = figure!;
+    const points = nearest(answer, room.numbers);
+    const near = room.players.filter((_, i) => points[i]).map(({ name }) => name);
+    const who = near.length === 0 ? "Nobody even tried." : near.length === 2 ? "You're exactly as close as each other!" : `${near[0]} is ${room.numbers[points.indexOf(100)] === answer ? "bang on" : "closest"}!`;
+    void this.reveal(room, points, `It's ${answer}${unit ? ` ${unit}` : ""}. ${who} ${aside}`, `${answer}${unit ? ` ${unit}` : ""}`);
+  }
+
   private async judge(room: Room) {
     const step = room.steps[room.at]!;
     const turn = this.move(room, "judging");
@@ -197,8 +244,13 @@ export class Studio {
       if (!this.stale(room, turn)) await this.reveal(room, points, line, null);
       return;
     }
-    const secret = step.secret!;
     const by = step.by!;
+    if (step.product) {
+      const { points, line } = room.heard ? await host.pitched(room.players[by]!.name, step.product, room.heard) : { points: [0], line: "Not one word! The product sold itself, straight back to the warehouse." };
+      if (!this.stale(room, turn)) await this.reveal(room, this.only(by, points[0]!), line, null);
+      return;
+    }
+    const secret = step.secret!;
     const other = 1 - by;
     const found = room.guesses.find(({ right }) => right);
     const points = [0, 0];
@@ -247,7 +299,7 @@ export class Studio {
   private over(room: Room) { this.move(room, "over"); }
   private remember(room: Room, won: number[]) {
     const { store } = this.tools;
-    const used = room.steps.flatMap(({ question, secret, task }) => question?.question ?? secret?.thing ?? task ?? []);
+    const used = room.steps.flatMap(({ question, secret, task, mystery, figure, product }) => question?.question ?? secret?.thing ?? task ?? mystery?.thing ?? figure?.question ?? product?.product ?? []);
     room.players.forEach((one, i) => {
       if (one.chip) return;
       const other = room.players[1 - i]!;
@@ -301,7 +353,9 @@ export function viewFor(room: Room, me: number, here: boolean[]) {
     code: room.code, me, phase: room.phase, game: room.game, rounds: room.rounds, theme: room.theme, line: room.line && { words: room.line.words, sound: room.line.sound }, until: room.until, began: room.began, now: Date.now(),
     players: room.players.map(({ name, chip, points, patches }, i) => ({ name, chip, points, patches, here: chip || here[i] === true })),
     step: playing ? {
-      kind: step.kind, round: step.round, title: room.plan!.rounds[step.round]!.title, id: `${room.at}`, by: step.by ?? null, task: step.task ?? null,
+      kind: step.kind, round: step.round, title: room.plan!.rounds[step.round]!.title, id: `${room.at}`, by: step.by ?? null, task: step.task ?? null, product: step.product?.product ?? null, figure: step.figure?.question ?? null, seconds: SECONDS[step.kind],
+      clues: step.mystery ? step.mystery.clues.slice(0, room.phase === "intro" ? 0 : out ? CLUES : room.clue + 1) : null, waiting: step.mystery !== undefined && room.guesses.some((one) => one.by === me && one.clue === room.clue),
+      numbers: (room.numbers ?? []).map((one, i) => (one === null ? null : out || i === me ? one : "in")),
       question: step.question ? { question: step.question.question, options: step.question.options, correct: out ? step.question.correct : null } : null,
       secret: step.secret && (step.by === me || out) && !room.players[step.by!]!.chip ? { thing: step.secret.thing, banned: step.secret.banned } : null,
       clue: step.secret && room.players[step.by!]!.chip ? step.secret.badly : null,

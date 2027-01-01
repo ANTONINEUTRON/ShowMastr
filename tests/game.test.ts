@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gatewayIn } from "../src/connectors.ts";
-import { isRight, kindsOf, quick, settle, slipped, stepsOf, winners, type Player } from "../src/game.ts";
+import { isRight, kindsOf, nearest, numberIn, quick, settle, slipped, stepsOf, winners, type Player } from "../src/game.ts";
 import { Host, readPlan } from "../src/host.ts";
 import { COAL, PATTERNS, readPattern, SIZE } from "../src/knit.ts";
 import { morning } from "../src/morning.ts";
@@ -25,7 +25,7 @@ test("forbidden words are caught, and words that only contain them aren't", () =
   assert.equal(slipped("You put Bread in it", secret), "bread"); assert.equal(slipped("it's a toaster, obviously", secret), "Toaster"); assert.equal(slipped("a photo of a hotel", secret), null); assert.equal(slipped("", secret), null);
 });
 test("each game has its steps, and explaining takes turns", () => {
-  assert.deepEqual(kindsOf("mix", 5), ["badly", "dare", "quiz", "badly", "dare"]);
+  assert.deepEqual(kindsOf("mix", 3, 3), ["sell", "closest", "quiz"]); assert.deepEqual(kindsOf("mix", 5), ["badly", "dare", "clues", "sell", "closest"]);
   const steps = stepsOf(understudyPlan(["badly", "badly", "quiz", "dare"]), pair());
   assert.deepEqual(steps.filter(({ kind }) => kind === "badly").map(({ by }) => by), [0, 1, 1, 0]); assert.equal(steps.filter(({ kind }) => kind === "quiz").length, 3); assert.equal(steps.filter(({ last }) => last).length, 4);
   assert.match(stepsOf(understudyPlan(["badly"]), pair(true))[1]!.words, /My turn to explain/);
@@ -58,4 +58,12 @@ test("every morning Chip greets regulars once and forgets people who left", asyn
   const store = new Store(":memory:"); const now = 100 * 86_400_000; const seat = { past: [{ with: "Tobi", won: false, points: [1, 2] as [number, number] }], used: [], greeting: null };
   store.keepSeat("a", seat, now); store.keepSeat("new", { ...seat, past: [] }, now); store.keepSeat("gone", seat, now - 31 * 86_400_000); const host = new Host(async () => ({ line: "You again." }));
   assert.equal(await morning(store, host, now), 1); assert.equal(await morning(store, host, now), 0); assert.equal(store.seat("a").greeting, "You again."); assert.equal(store.seat("gone").past.length, 0); store.shut();
+});
+test("the nearest number wins, level numbers share it, and silence gets nothing", () => {
+  assert.deepEqual(nearest(100, [90, 120]), [100, 0]); assert.deepEqual(nearest(100, [90, 110]), [100, 100]); assert.deepEqual(nearest(100, [null, 9]), [0, 100]); assert.deepEqual(nearest(100, [null, null]), [0, 0]);
+  for (const [words, number] of [["1,969", 1969], ["about 36", 36], ["-4.5", -4.5], ["lots", null], ["9".repeat(20), null]] as const) assert.equal(numberIn(words), number);
+});
+test("the AI's clues, products and numbers are checked too", () => {
+  const clues = ["a", "b", "c", "d", "e"]; const { rounds } = readPlan({ clues: [{ mysteries: [{ thing: "Moon", clues }, { thing: "Sun", clues: ["the sun", "b", "c", "d", "e"] }] }], closest: [{ figures: [{ question: "Q?", answer: "12" }, { question: "Q?", answer: 12 }] }], sell: [{ products: [{ product: "Fog", pitch: "Buy it" }] }] }, ["clues", "closest", "sell"]);
+  assert.deepEqual(rounds[0]!.mysteries[0], { thing: "Moon", clues }); assert.notEqual(rounds[0]!.mysteries[1]!.thing, "Sun"); assert.equal(rounds[1]!.figures[0]!.answer, 12); assert.equal(rounds[1]!.figures.length, 2); assert.equal(rounds[2]!.products[0]!.product, "Fog"); assert.equal(rounds[2]!.products.length, 2);
 });

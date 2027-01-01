@@ -43,6 +43,7 @@ export function makeApp({ store, host = new Host(), voice = { speak, listen }, p
     start(room, seat, body, from) { studio.placeOf(room, seat); allowShow(seat, from); studio.start(room, seat, body.alone === true); },
     pick: (room, seat, body) => studio.pick(room, seat, Number(body.option)),
     guess: (room, seat, body) => studio.guess(room, seat, words(body.words, 60, "Type a guess first.")),
+    number: (room, seat, body) => studio.number(room, seat, words(body.words, 30, "Type a number first.")),
     say: (room, seat, body) => studio.hear(room, seat, typeof body.words === "string" ? body.words.trim().slice(0, 800) : ""),
     tell: (room, seat, body) => studio.show(room, seat, { words: words(body.words, 200, "Tell Chip what you're doing.") }),
     // Passed straight to the other player and never kept: how the two browsers find each other for the video.
@@ -98,7 +99,7 @@ export function makeApp({ store, host = new Host(), voice = { speak, listen }, p
     if (!SOUND.test(type)) throw new Refused("Chip can't listen to that.", 415);
     studio.placeOf(room, seat);
     const step = room.steps[room.at];
-    if (step?.kind !== "badly" || room.heard !== null) throw new Refused("Chip isn't listening right now.");
+    if ((step?.kind !== "badly" && step?.kind !== "sell") || room.heard !== null) throw new Refused("Chip isn't listening right now.");
     const recording = await read(request, LONGEST_SOUND);
     let heard = "";
     if (store.use("voice", LIMITS.voice)) try { heard = (await voice.listen(recording, type)).slice(0, 800); } catch (error) { warn("Listening failed", error); }

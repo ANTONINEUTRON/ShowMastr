@@ -50,7 +50,7 @@ export class Tape {
   async stop() {
     if (this.machine.state !== "inactive") await new Promise((done) => { this.machine.onstop = done; this.machine.stop(); });
     const type = this.type.split(";")[0] || "video/webm";
-    return new File(this.parts, `the-ugly-sweater-show.${type.endsWith("mp4") ? "mp4" : "webm"}`, { type });
+    return new File(this.parts, `tough-cookie.${type.endsWith("mp4") ? "mp4" : "webm"}`, { type });
   }
 }
 

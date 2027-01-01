@@ -140,6 +140,22 @@ export class Television {
       const last = step.guesses.slice(-3).map(({ words }) => `"${words}"`).join("   ");
       return say(step.clue ?? (last ? `Is it... ${last}` : `${view.players[step.by].name} is explaining. Badly.`));
     }
+    if (phase === "act" && step?.clues) {
+      const last = step.guesses.at(-1);
+      this.words(`Clue ${step.clues.length} of 5, for ${120 - 20 * step.clues.length} points`, 640, top + 44, 24, "#a01022", { weight: 700 });
+      if (last) this.words(`"${last.words}"? No!`, 640, top + 180, 24, "#5b2a72", { weight: 650, most: wide - 90 });
+      return this.words(step.clues.at(-1), 640, top + 54, 38, DARK, { weight: 700, most: wide - 90, lines: 2, middle: 96 });
+    }
+    if (phase === "act" && step?.product) return say(`${view.players[step.by].name} is selling: ${step.product}`);
+    if (step?.figure && (phase === "act" || phase === "reveal")) {
+      this.words(phase === "act" ? step.figure : line.words, 640, top + 14, 32, DARK, { weight: 700, most: wide - 90, lines: 2, middle: 96 });
+      step.numbers.forEach((one, i) => {
+        const x = left + 24 + i * 590;
+        pen.fillStyle = view.result?.points[i] ? "#08703a" : "#2b1440"; this.box(x, top + 118, 578, 60, 14); pen.fill();
+        this.words(`${view.players[i].name}: ${one === null ? (phase === "act" ? "thinking..." : "nothing") : phase === "act" ? "locked in" : one}`, x + 289, top + 158, 30, PAPER, { weight: 700, most: 540 });
+      });
+      return;
+    }
     if (phase === "act" && step?.task) return say(step.task);
     if (phase === "judging") return say(step?.kind === "dare" ? "Chip is looking very closely..." : "Chip is thinking. It takes a while.");
     return say(line?.words ?? "");

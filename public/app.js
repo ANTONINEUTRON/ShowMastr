@@ -6,7 +6,7 @@ import { Television } from "./tv.js";
 const $ = (id) => document.getElementById(id);
 const CODE = /^#([\w-]{12})$/.exec(location.hash)?.[1];
 const PHOTO = 640;
-const names = { mix: "a bit of everything", badly: "Explain it badly", dare: "Do it on camera", quiz: "Quick quiz" };
+const names = { mix: "a bit of everything", badly: "Explain it badly", dare: "Do it on camera", quiz: "Quick quiz", clues: "Five clues", sell: "Sell it", closest: "Closest wins" };
 
 let code = CODE ?? null;
 let view = null;
@@ -118,8 +118,15 @@ function onShow(next) {
   if (phase === "over" && tape) void cut();
   takePart(before);
   // Keeps the box somebody is typing in, unless there's something new to do.
-  const key = `${phase} ${step?.id} ${step?.picked.map((one) => one !== null)} ${step?.shown} ${step?.heard} ${players.length} ${recording?.url}`;
-  if (key !== $("panel").dataset.key) { $("panel").dataset.key = key; $("panel").replaceChildren(...panel()); }
+  const key = `${phase} ${step?.id} ${step?.picked.map((one) => one !== null)} ${step?.shown} ${step?.heard} ${step?.clues?.length} ${step?.waiting} ${step?.numbers[me]} ${players.length} ${recording?.url}`;
+  if (key !== $("panel").dataset.key) { 
+    const old = $("panel").querySelector("form input");
+    $("panel").dataset.key = key;
+    $("panel").replaceChildren(...panel());
+    const box = $("panel").querySelector("form input");
+    // A new clue mustn't wipe out half a guess.
+    if (old && box && old.placeholder === box.placeholder) box.value = old.value;
+  }
 }
 
 /** Both devices record, except a guest's phone, which has enough to do. */
@@ -139,7 +146,7 @@ async function cut() {
 /** What this player's microphone and camera do on their own as the show moves on. */
 function takePart(before) {
   const { phase, step, me } = view;
-  const mine = step?.kind === "badly" && step.by === me;
+  const mine = (step?.kind === "badly" || step?.kind === "sell") && step.by === me;
   if (phase === "act" && mine && !listening && !step.heard && canHear()) listening = { step: step.id, stop: ear(camera) };
   if (listening && (phase !== "act" || step.id !== listening.step)) void heard();
   if (step?.kind === "dare" && phase === "judging" && before?.phase === "act" && !step.shown[me]) void photo();
@@ -172,6 +179,9 @@ function panel() {
   if (step.question) return phase === "intro" ? [make("h2", { textContent: step.question.question })] : [make("h2", { textContent: step.question.question }), make("div", { className: "options" }, ...step.question.options.map((option, i) => make("button", { type: "button", textContent: option, disabled: phase !== "act" || step.picked[me] !== null, className: [step.picked[me] === i && "mine", step.question.correct === i && "right"].filter(Boolean).join(" "), onclick: () => act("pick", { option: i }) })))];
   if (phase === "reveal") return [];
   if (step.kind === "dare") return dare();
+  if (step.kind === "clues") return clues();
+  if (step.kind === "closest") return closest();
+  if (step.kind === "sell") return sell();
   return step.by === me ? explain() : guess(players[step.by]);
 }
 
@@ -181,7 +191,7 @@ function lobby() {
   if (friend) return [make("h2", { textContent: `${friend.name} is here!` }), make("p", { textContent: "Check you can see and hear each other. Keep this page open: it’s recording the show." }), make("div", { className: "row" }, button("Start the show", start))];
   const link = location.href;
   const share = button(navigator.share ? "Send the invite" : "Copy the invite", async () => {
-    try { if (navigator.share) await navigator.share({ title: "The Ugly Sweater Show", text: "I bet I can beat you.", url: link }); else { await navigator.clipboard.writeText(link); share.textContent = "Copied"; } } catch (error) { if (error.name !== "AbortError") complain("Select the link and copy it instead."); }
+    try { if (navigator.share) await navigator.share({ title: "Tough Cookie", text: "I bet I can beat you.", url: link }); else { await navigator.clipboard.writeText(link); share.textContent = "Copied"; } } catch (error) { if (error.name !== "AbortError") complain("Select the link and copy it instead."); }
   });
   return [make("h2", { textContent: "Invite your friend" }), make("p", { textContent: "They don’t need an account. Only the first person with this link gets in." }), make("span", { className: "link", textContent: link }), make("div", { className: "row" }, share, button("Play against Chip instead", start, "quiet"))];
 }
@@ -198,8 +208,29 @@ function explain() {
   const about = [make("p", { className: "thing", textContent: secret.thing }), make("p", { textContent: `Explain it badly. Don’t say: ${[secret.thing, ...secret.banned].join(", ")}.` })];
   if (view.phase !== "act") return about;
   if (done) return [...about, make("p", { textContent: "Chip heard that." })];
-  if (canHear()) return [...about, make("div", { className: "row" }, button("I’m done talking", (event) => { event.currentTarget.disabled = true; void heard(); }))];
-  return [...about, typed("Type your terrible explanation", "Send", (words) => act("say", { words }))];
+  return [...about, talk("Type your terrible explanation")];
+}
+/** Talking, with typing for anybody without a microphone. */
+const talk = (placeholder) => (canHear() ? make("div", { className: "row" }, button("I’m done talking", (event) => { event.currentTarget.disabled = true; void heard(); })) : typed(placeholder, "Send", (words) => act("say", { words })));
+function sell() {
+  const { product, by } = view.step;
+  const about = make("p", { className: "thing", textContent: product });
+  if (by !== view.me) return [about, make("p", { textContent: `${view.players[by].name} has 30 seconds to sell it.` })];
+  return [about, make("p", { textContent: "Make Chip want it. Out loud, no shame." }), view.phase === "act" && talk("Type your pitch")].filter(Boolean);
+}
+function clues() {
+  const { clues: out, waiting } = view.step;
+  if (view.phase !== "act") return [make("h2", { textContent: "Get ready to guess." })];
+  return [make("ol", { className: "clues" }, ...out.map((clue) => make("li", { textContent: clue }))), waiting ? make("p", { textContent: "Not that. You can guess again at the next clue." }) : typed("What is it?", "Guess", (words) => act("guess", { words }))];
+}
+function closest() {
+  const { figure, numbers } = view.step;
+  const about = make("h2", { textContent: figure });
+  if (view.phase !== "act") return [about];
+  if (numbers[view.me] !== null) return [about, make("p", { textContent: `Locked in: ${numbers[view.me]}` })];
+  const form = typed("Your number", "Lock it in", (words) => act("number", { words }));
+  form.querySelector("input").inputMode = "decimal";
+  return [about, form];
 }
 function guess({ name }) {
   if (view.phase !== "act") return [make("h2", { textContent: `Get ready to guess.` })];

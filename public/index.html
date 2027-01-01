@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Ugly Sweater Show: your own AI game show host</title>
+<title>Tough Cookie: your own AI game show host</title>
 <meta name="description" content="Pick a game, invite a friend, play on camera. Chip Tinsel hosts, judges and knits. You keep the recording.">
 <meta name="theme-color" content="#0d0416">
 <meta name="referrer" content="no-referrer">
@@ -13,7 +13,7 @@
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<header><a class="logo" href="/">The Ugly Sweater Show</a></header>
+<header><a class="logo" href="/">Tough Cookie</a></header>
 <div class="bulbs" aria-hidden="true"></div>
 
 <main>
@@ -29,9 +29,12 @@
           <div id="choices">
             <fieldset class="games">
               <legend>Game</legend>
-              <label><input type="radio" name="game" value="mix" checked><b>A bit of everything</b><span>One of each, in turn</span></label>
+              <label class="mix"><input type="radio" name="game" value="mix" checked><b>A bit of everything</b><span>A different game each round</span></label>
               <label><input type="radio" name="game" value="badly"><b>Explain it badly</b><span>Say it terribly, they guess</span></label>
               <label><input type="radio" name="game" value="dare"><b>Do it on camera</b><span>Silly tasks, judged by photo</span></label>
+              <label><input type="radio" name="game" value="clues"><b>Five clues</b><span>Get it early, score more</span></label>
+              <label><input type="radio" name="game" value="sell"><b>Sell it</b><span>Pitch Chip something useless</span></label>
+              <label><input type="radio" name="game" value="closest"><b>Closest wins</b><span>Guess the number</span></label>
               <label><input type="radio" name="game" value="quiz"><b>Quick quiz</b><span>Right is good, fast is better</span></label>
             </fieldset>
             <fieldset class="rounds">
@@ -43,7 +46,7 @@
             <label for="theme">Theme, if you like</label>
             <input id="theme" maxlength="120" placeholder="Nineties music, Lagos traffic, our terrible cooking" autocomplete="off">
           </div>
-          <label class="agree"><input id="agreed" type="checkbox" required><span>I’m 18 or over, and I’m happy to be filmed. The recording stays on the players’ own devices. Google’s and Deepgram’s AI hear my explanations and see one photo from each camera challenge.</span></label>
+          <label class="agree"><input id="agreed" type="checkbox" required><span>I’m 18 or over, and I’m happy to be filmed. The recording stays on the players’ own devices. Google’s and Deepgram’s AI hear what I say to Chip and see one photo from each camera challenge.</span></label>
           <button id="go" class="big" type="submit">Open the studio</button>
         </form>
       </div>

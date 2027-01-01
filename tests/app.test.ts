@@ -37,13 +37,16 @@ function person() {
 const about = { name: "Ada", game: "mix", rounds: 3, theme: "", agreed: true };
 async function studio(more = {}) { const [ada, tobi] = [person(), person()]; const { body: { code } } = await ada.go("/api/open", { ...about, ...more }); await tobi.go(`/api/join/${code}`, { name: "Tobi", agreed: true }); return { ada, tobi, code: code as string }; }
 
-test("two friends play a whole show, and secrets stay secret until they're out", async () => {
-  const { ada, tobi, code } = await studio();
+for (const [game, rounds, kinds] of [["mix", 5, ["badly", "dare", "clues", "sell", "closest"] as string[]], ["quiz", 1, ["quiz"] as string[]]] as const) test(`two friends play a whole show (${game}), and secrets stay secret until they're out`, async () => {
+  const { ada, tobi, code } = await studio({ game, rounds });
   /** Plays whatever is on screen. Tobi always knows the answer because he peeks at the database. */
   const play = (who: ReturnType<typeof person>, knows: boolean) => { const did = new Set<string>(); return (view: View) => {
     const { step, me, phase } = view; if (!step || phase !== "act" || did.has(step.id)) return; did.add(step.id); const real = store.room(code)!.steps[Number(step.id)]!;
     if (step.kind === "quiz") void who.go(`/api/pick/${code}`, { option: knows ? real.question!.correct : (real.question!.correct + 1) % 4 });
     else if (step.kind === "dare") void who.go(`/api/photo/${code}`, new Uint8Array([0xff, 0xd8, 1]), { "content-type": "image/jpeg" });
+    else if (step.kind === "closest") void who.go(`/api/number/${code}`, { words: String(real.figure!.answer + (knows ? 0 : 7)) });
+    else if (step.kind === "clues") void who.go(`/api/guess/${code}`, { words: knows ? real.mystery!.thing : "a haunted sock" });
+    else if (step.kind === "sell") { if (step.by === me) void who.go(`/api/hear/${code}`, new Uint8Array(knows ? 9 : 0), { "content-type": "audio/webm" }); }
     else if (step.by === me) void who.go(`/api/hear/${code}`, new Uint8Array(9), { "content-type": "audio/webm" });
     else void who.go(`/api/guess/${code}`, { words: knows ? real.secret!.thing : "a haunted sock" });
   }; };
@@ -52,7 +55,9 @@ test("two friends play a whole show, and secrets stay secret until they're out",
   await ada.go(`/api/start/${code}`, {}); const end = await ada.until(({ phase }) => phase === "over"); await tobi.until(({ phase }) => phase === "over");
   assert.deepEqual(end.winners, [1]); assert.ok(end.players[1]!.points > end.players[0]!.points); for (const { patches } of end.players) assert.ok(patches.every(Boolean));
   for (const who of [ada, tobi]) for (const { step, phase, me } of who.views) if (step && phase !== "reveal") { assert.equal(step.question?.correct ?? null, null); if (step.by !== me) assert.equal(step.secret, null); }
-  assert.ok(ada.views.some(({ step, phase }) => phase === "act" && step?.secret)); assert.ok(ada.views.filter(({ line }) => line).every(({ line }) => line!.sound));
+  for (const { step, phase, me } of ada.views) if (step && phase === "act") { if (step.clues) assert.ok(step.clues.length < 5); assert.ok(!step.numbers.some((one, i) => typeof one === "number" && i !== me)); }
+  assert.deepEqual([...new Set(ada.views.flatMap(({ step }) => step?.kind ?? []))], kinds);
+  if (kinds.includes("badly")) assert.ok(ada.views.some(({ step, phase }) => phase === "act" && step?.secret)); assert.ok(ada.views.filter(({ line }) => line).every(({ line }) => line!.sound));
   const { body } = await ada.go("/api/me"); assert.equal(body.past[0].with, "Tobi"); assert.equal(body.past[0].won, false); await ada.go("/api/forget", {}); assert.equal((await ada.go("/api/me")).body.past.length, 0);
   ada.leave(); tobi.leave();
 });

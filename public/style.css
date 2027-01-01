@@ -41,7 +41,7 @@ input:not([type]), textarea { width: 100%; min-height: 3.25rem; margin-bottom: 1
 fieldset { min-width: 0; margin: 0 0 1rem; padding: 0; border: 0; }
 .games, .rounds { display: grid; gap: .625rem; grid-template-columns: 1fr 1fr; }
 .rounds { grid-template-columns: repeat(3, 4.5rem); }
-.games legend, .rounds legend { grid-column: 1 / -1; }
+.games legend, .rounds legend, .mix { grid-column: 1 / -1; }
 .games label, .rounds label { position: relative; margin: 0; padding: .75rem 1rem; border-radius: 16px; background: #361a4e; cursor: pointer; font-weight: 400; }
 .rounds label { text-align: center; }
 .games b, .games span { display: block; line-height: 1.35; }
@@ -75,6 +75,10 @@ label:has(:focus-visible) { outline: 3px solid #fff; outline-offset: 2px; }
 .options .mine { border-color: var(--gold); }
 .options .right { background: #08703a; }
 .problem { position: fixed; z-index: 2; left: 50%; bottom: 1.5rem; translate: -50%; width: max-content; max-width: calc(100vw - 2rem); padding: .875rem 1.25rem; border-radius: 14px; background: #fff; color: #8a0718; font-weight: 600; box-shadow: 0 10px 40px #000; }
+.clues { margin: 1rem auto 0; padding: 0; max-width: 34rem; list-style: none; }
+.clues li { padding: .375rem 0; font-size: 1.125rem; }
+.clues li:last-child { font-weight: 700; color: var(--gold); }
+@media (min-width: 40rem) { .games { grid-template-columns: repeat(3, 1fr); } }
 @media (min-width: 60rem) { .hero { grid-template-columns: 1.1fr 1fr; } }
 @media (max-width: 59.99rem) { .set { max-width: 26rem; margin-inline: auto; padding-bottom: 2rem; } }
 @media (max-width: 40rem) { main:has(#studio:not([hidden])) { padding-inline: 1rem; } #tv { min-width: 0; } }

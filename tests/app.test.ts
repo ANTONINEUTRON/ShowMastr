@@ -34,12 +34,14 @@ function person() {
   const until = async (right: (view: View) => boolean, limit = 8000) => { const began = Date.now(); while (!views.some(right)) { if (Date.now() - began > limit) assert.fail(`waited too long, last was ${views.at(-1)?.phase}`); await new Promise((done) => setTimeout(done, 10)); } return views.find(right)!; };
   return { go, watch, until, views, signals, leave: () => line.abort() };
 }
-const about = { name: "Ada", game: "mix", rounds: 3, theme: "", agreed: true };
-async function studio(more = {}) { const [ada, tobi] = [person(), person()]; const { body: { code } } = await ada.go("/api/open", { ...about, ...more }); await tobi.go(`/api/join/${code}`, { name: "Tobi", agreed: true }); return { ada, tobi, code: code as string }; }
+const about = { name: "Ada", game: "mix", rounds: 3, idea: "Lagos food", colour: "#ff8c00", agreed: true };
+/** Waits for the plan and approves it. */
+const approve = async (who: ReturnType<typeof person>, code: string) => { while (store.room(code)!.phase === "planning") await new Promise((done) => setTimeout(done, 5)); assert.equal((await who.go(`/api/approve/${code}`, { title: "Jollof Wars" })).status, 200); };
+async function studio(more = {}) { const [ada, tobi] = [person(), person()]; const { body: { code } } = await ada.go("/api/open", { ...about, ...more }); await approve(ada, code); await tobi.go(`/api/join/${code}`, { name: "Tobi", agreed: true }); return { ada, tobi, code: code as string }; }
 
 for (const [game, rounds, kinds] of [["mix", 4, ["badly", "dare", "clues", "sell"] as string[]], ["closest", 1, ["closest"] as string[]], ["quiz", 2, ["quiz"] as string[]]] as const) test(`two friends play a whole show (${game}), and secrets stay secret until they're out`, async () => {
   const { ada, tobi, code } = await studio({ game, rounds });
-  /** Plays whatever is on screen. Tobi always knows the answer because he peeks at the database. */
+  /** Plays whatever is on screen. Tobi always knows the answer because this test peeks at the database. */
   const play = (who: ReturnType<typeof person>, knows: boolean) => { const did = new Set<string>(); return (view: View) => {
     const { step, me, phase } = view; if (!step || phase !== "act" || did.has(step.id)) return; did.add(step.id); const real = store.room(code)!.steps[Number(step.id)]!;
     if (step.kind === "quiz") void who.go(`/api/pick/${code}`, { option: knows ? real.question!.correct : (real.question!.correct + 1) % 4 });
@@ -53,22 +55,22 @@ for (const [game, rounds, kinds] of [["mix", 4, ["badly", "dare", "clues", "sell
   await ada.watch(code, play(ada, false)); await tobi.watch(code, play(tobi, true));
   assert.equal((await tobi.go(`/api/start/${code}`, {})).status, 403);
   await ada.go(`/api/start/${code}`, {}); const end = await ada.until(({ phase }) => phase === "over"); await tobi.until(({ phase }) => phase === "over");
-  assert.deepEqual(end.winners, [1]); assert.ok(end.players[1]!.points > end.players[0]!.points); for (const { patches } of end.players) assert.ok(patches.every(Boolean));
+  assert.deepEqual(end.winners, [1]); assert.ok(end.players[1]!.points > end.players[0]!.points); for (const { wins } of end.players) assert.ok(wins.every((one) => one !== null)); assert.ok(end.pack!.caption && end.pack!.best < store.room(code)!.steps.length); assert.equal(end.outline!.title, "Jollof Wars");
   for (const who of [ada, tobi]) for (const { step, phase, me } of who.views) if (step && phase !== "reveal") { assert.equal(step.question?.correct ?? null, null); if (step.by !== me) assert.equal(step.secret, null); }
   for (const { step, phase, me } of ada.views) if (step && phase === "act") { if (step.clues) assert.ok(step.clues.length < 5); assert.ok(!step.numbers.some((one, i) => typeof one === "number" && i !== me)); }
   assert.deepEqual([...new Set(ada.views.flatMap(({ step }) => step?.kind ?? []))], kinds);
   if (kinds.includes("badly")) assert.ok(ada.views.some(({ step, phase }) => phase === "act" && step?.secret)); assert.ok(ada.views.filter(({ line }) => line).every(({ line }) => line!.sound));
-  const { body } = await ada.go("/api/me"); assert.equal(body.past[0].with, "Tobi"); assert.equal(body.past[0].won, false); await ada.go("/api/forget", {}); assert.equal((await ada.go("/api/me")).body.past.length, 0);
+  const { body } = await ada.go("/api/me"); assert.equal(body.past[0].with, "Tobi"); assert.equal(body.past[0].won, false); assert.equal(body.past[0].title, "Jollof Wars"); assert.equal((await tobi.go("/api/me")).body.past.length, 0); await ada.go("/api/forget", {}); assert.equal((await ada.go("/api/me")).body.past.length, 0);
   ada.leave(); tobi.leave();
 });
-test("somebody alone can play Chip, and doing nothing still reaches the end", async () => {
-  const ada = person(); const { body: { code } } = await ada.go("/api/open", { ...about, rounds: 3 }); await ada.watch(code);
+test("somebody alone can play the host, and doing nothing still reaches the end", async () => {
+  const ada = person(); const { body: { code } } = await ada.go("/api/open", { ...about, rounds: 3 }); await approve(ada, code); await ada.watch(code);
   assert.equal((await ada.go(`/api/start/${code}`, {})).status, 409); assert.equal((await ada.go(`/api/start/${code}`, { alone: true })).status, 200);
-  const end = await ada.until(({ phase }) => phase === "over"); assert.equal(end.players[1]!.name, "Chip"); assert.equal(end.players[0]!.points, 0);
+  const end = await ada.until(({ phase }) => phase === "over"); assert.equal(end.players[1]!.name, "The Host"); assert.equal(end.players[0]!.points, 0);
   assert.equal((await ada.go(`/api/start/${code}`, {})).status, 200); await ada.until(({ phase }) => phase === "writing"); ada.leave();
 });
 test("a show waits when everybody has gone, and goes on when they're back", async () => {
-  const ada = person(); const { body: { code } } = await ada.go("/api/open", { ...about, game: "dare", rounds: 1 }); await ada.watch(code); await ada.go(`/api/start/${code}`, { alone: true });
+  const ada = person(); const { body: { code } } = await ada.go("/api/open", { ...about, game: "dare", rounds: 1 }); await approve(ada, code); await ada.watch(code); await ada.go(`/api/start/${code}`, { alone: true });
   await ada.until(({ phase }) => phase === "opening"); ada.leave(); await new Promise((done) => setTimeout(done, 400)); assert.equal(store.room(code)!.phase, "opening");
   await ada.watch(code); await ada.until(({ phase }) => phase === "over"); ada.leave();
 });
@@ -82,13 +84,20 @@ test("nobody outside a show can see, hear or play it", async () => {
 });
 test("bad requests are turned away", async () => {
   const { go } = person(); await go("/api/me"); const { body: { code } } = await go("/api/open", about);
-  for (const bad of [{ agreed: false }, { name: " " }, { name: "x".repeat(21) }, { game: "chess" }, { rounds: 5 }, { rounds: 0 }]) assert.equal((await go("/api/open", { ...about, ...bad })).status, 400, JSON.stringify(bad));
+  for (const bad of [{ agreed: false }, { name: " " }, { name: "x".repeat(21) }, { game: "chess" }, { rounds: 5 }, { rounds: 0 }, { idea: " " }, { idea: "x".repeat(301) }, { colour: "red" }]) assert.equal((await go("/api/open", { ...about, ...bad })).status, 400, JSON.stringify(bad));
   assert.equal((await go("/api/open", about, { "sec-fetch-site": "cross-site" })).status, 403); assert.equal((await go("/api/open", about, { "content-type": "text/plain" })).status, 415);
   for (const path of [`/api/constructor/${code}`, `/api/nope/${code}`, "/api/start/nowhere"]) assert.equal((await go(path, {})).status, 404, path);
-  for (const path of ["/..%2fpackage.json", "/%2e%2e/src/app.ts", "/data/chip.db", "/%", "/api/live/nowhere"]) assert.equal((await go(path)).status, 404, path);
+  for (const path of ["/..%2fpackage.json", "/%2e%2e/src/app.ts", "/data/shows.db", "/%", "/api/live/nowhere"]) assert.equal((await go(path)).status, 404, path);
   assert.equal((await go(`/api/photo/${code}`, new Uint8Array(9), { "content-type": "image/jpeg" })).status, 415); assert.equal((await go(`/api/photo/${code}`, new Uint8Array(300_001), { "content-type": "image/jpeg" })).status, 413); assert.equal((await go(`/api/hear/${code}`, new Uint8Array(9), { "content-type": "text/html" })).status, 415);
 });
 test("the page has its safety headers, and one person gets only so many shows a day", async () => {
   const { go } = person(); const { status, headers } = await go("/"); assert.equal(status, 200); assert.match(headers.get("content-security-policy")!, /default-src 'self'/);
-  const { body: { code } } = await go("/api/open", about); for (let i = 0; i < LIMITS.shows; i++) assert.notEqual((await go(`/api/start/${code}`, { alone: true })).status, 429); assert.equal((await go(`/api/start/${code}`, { alone: true })).status, 429);
+  for (let i = 0; i < LIMITS.shows; i++) assert.equal((await go("/api/open", about)).status, 200); assert.equal((await go("/api/open", about)).status, 429);
+});
+test("only the creator settles the plan, and nobody comes in before that", async () => {
+  const [ada, eve] = [person(), person()]; const { body: { code } } = await ada.go("/api/open", about); await ada.watch(code); await ada.until(({ phase }) => phase === "pitch");
+  assert.ok(ada.views.at(-1)!.notice); assert.equal((await eve.go(`/api/join/${code}`, { name: "Eve", agreed: true })).status, 409); for (const [what, body] of [["approve", { title: "x" }], ["change", { words: "x" }]] as const) assert.equal((await eve.go(`/api/${what}/${code}`, body)).status, 403);
+  assert.equal((await ada.go(`/api/start/${code}`, { alone: true })).status, 409); assert.equal((await ada.go(`/api/approve/${code}`, { title: " " })).status, 400);
+  for (let i = 0; i < 6; i++) { assert.equal((await ada.go(`/api/change/${code}`, { words: "Make it about rice" })).status, 200); while (store.room(code)!.phase === "planning") await new Promise((done) => setTimeout(done, 5)); } assert.equal((await ada.go(`/api/change/${code}`, { words: "again" })).status, 429);
+  await approve(ada, code); assert.equal((await ada.go(`/api/change/${code}`, { words: "x" })).status, 409); assert.equal((await eve.go(`/api/join/${code}`, { name: "Eve", agreed: true })).status, 200); ada.leave();
 });

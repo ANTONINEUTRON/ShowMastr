@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Symbal ShowMastr: your own AI game show host</title>
-<meta name="description" content="Pick a game, invite a friend, play on camera. Chip Tinsel hosts, judges and knits. You keep the recording.">
-<meta name="theme-color" content="#0d0416">
+<title>ShowMastr: an AI producer and host for your game show</title>
+<meta name="description" content="Bring an idea and a guest. ShowMastr plans your game show, hosts it live and hands you the full video, a vertical clip and a caption to post.">
+<meta name="theme-color" content="#120b18">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/unbounded.woff2" as="font" type="font/woff2" crossorigin>
@@ -13,53 +13,59 @@
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<header><a class="logo" href="/">Symbal ShowMastr</a></header>
-<div class="bulbs" aria-hidden="true"></div>
+<header><a class="logo" href="/"><img src="/icon.svg" alt="" width="36" height="36">ShowMastr</a></header>
 
 <main>
   <section id="home">
     <div class="hero">
       <div>
-        <h1 id="headline">Your own <em>game show.</em> Your own terrible host.</h1>
-        <p id="lead" class="lead">Pick a game and invite a friend. Chip Tinsel gives the tasks, judges you both on camera and knits the winner a sweater. You keep the recording.</p>
-        <p id="greeting" class="greeting" hidden></p>
+        <h1 id="headline">Bring an idea and a guest. Leave with an episode.</h1>
+        <p id="lead" class="lead">ShowMastr plans your game show, hosts it live on a video call and hands you the full video, a vertical clip and a caption, ready to post.</p>
+        <aside id="next" class="next" hidden><h2>Your next episode?</h2><p></p><button class="quiet" type="button">Use this idea</button></aside>
         <form id="desk">
+          <div class="choices">
+            <label for="idea">What’s your show about?</label>
+            <textarea id="idea" maxlength="300" rows="2" required placeholder="Lagos food, for people who think they know jollof"></textarea>
+            <p class="try">Stuck? <button id="example" type="button">Show me an idea</button></p>
+          </div>
           <label for="name">Your name</label>
           <input id="name" maxlength="20" autocomplete="given-name" required>
-          <div id="choices">
-            <fieldset class="games">
-              <legend>Game</legend>
-              <label class="mix"><input type="radio" name="game" value="mix" checked><b>A bit of everything</b><span>A different game each round</span></label>
-              <label><input type="radio" name="game" value="badly"><b>Explain it badly</b><span>Say it terribly, they guess</span></label>
-              <label><input type="radio" name="game" value="dare"><b>Do it on camera</b><span>Silly tasks, judged by photo</span></label>
-              <label><input type="radio" name="game" value="clues"><b>Five clues</b><span>Get it early, score more</span></label>
-              <label><input type="radio" name="game" value="sell"><b>Sell it</b><span>Pitch Chip something useless</span></label>
-              <label><input type="radio" name="game" value="closest"><b>Closest wins</b><span>Guess the number</span></label>
-              <label><input type="radio" name="game" value="quiz"><b>Quick quiz</b><span>Right is good, fast is better</span></label>
-            </fieldset>
-            <label for="rounds">Rounds</label>
-            <select id="rounds" name="rounds"><option>1</option><option>2</option><option selected>3</option><option>4</option></select>
-            <label for="theme">Theme, if you like</label>
-            <input id="theme" maxlength="120" placeholder="Nineties music, Lagos traffic, our terrible cooking" autocomplete="off">
+          <div class="choices trio">
+            <div class="grow"><label for="game">Game</label>
+              <select id="game">
+                <option value="mix" selected>Let ShowMastr choose</option>
+                <option value="badly">Explain it badly</option>
+                <option value="dare">Do it on camera</option>
+                <option value="clues">Five clues</option>
+                <option value="sell">Sell it</option>
+                <option value="closest">Closest wins</option>
+                <option value="quiz">Quick quiz</option>
+              </select></div>
+            <div><label for="rounds">Rounds</label><select id="rounds"><option>1</option><option>2</option><option selected>3</option><option>4</option></select></div>
+            <div><label for="colour">Your colour</label><input id="colour" type="color" value="#ff8c00"></div>
           </div>
-          <label class="agree"><input id="agreed" type="checkbox" required><span>I’m 18 or over, and I’m happy to be filmed. The recording stays on the players’ own devices. Google’s and Deepgram’s AI hear what I say to Chip and see one photo from each camera challenge.</span></label>
-          <button id="go" class="big" type="submit">Open the studio</button>
+          <label class="agree"><input id="agreed" type="checkbox" required><span>I’m 18 or over and happy to be filmed. The videos stay on the players’ own devices. Google’s and Deepgram’s AI hear what I say to the host and see one photo from each camera challenge.</span></label>
+          <button id="go" class="big" type="submit">Plan my episode</button>
         </form>
       </div>
-      <figure class="set" aria-hidden="true"><canvas id="sample" width="704" height="560"></canvas><img src="/chip.svg" alt=""></figure>
+      <figure class="set">
+        <canvas id="sampleWide" width="1280" height="720" role="img" aria-label="Example of a full episode: two players side by side, with the question and scores on screen"></canvas>
+        <canvas id="sampleTall" width="720" height="1280" role="img" aria-label="Example of a vertical clip: the same show, with the players one above the other"></canvas>
+        <figcaption>An example, in your colour. Nothing in your videos says ShowMastr: they’re yours.</figcaption>
+      </figure>
     </div>
-    <section id="past" hidden><h2>Chip remembers</h2><ul></ul><button id="forget" class="quiet" type="button">Make him forget me</button></section>
+    <section id="past" hidden><h2>Your episodes</h2><ul></ul><button id="forget" class="quiet" type="button">Forget my episodes</button></section>
   </section>
 
   <section id="studio" hidden>
     <h1 class="unseen">The studio</h1>
-    <canvas id="tv" width="1280" height="720" role="img" aria-label="The show: both players on camera, with Chip between them"></canvas>
+    <canvas id="tv" width="1280" height="720" role="img" aria-label="The show: both players on camera, with the scores and what the host is saying" hidden></canvas>
     <div id="panel" class="panel"></div>
     <p id="caption" class="unseen" aria-live="polite"></p>
   </section>
   <div id="players" class="unseen" aria-hidden="true"><video id="mine" muted playsinline autoplay></video><video id="theirs" playsinline autoplay></video></div>
   <p id="problem" class="problem" role="alert" hidden></p>
 </main>
-<footer><p>Chip lives on a <a href="https://fly.io/sprites">Fly.io Sprite</a>. He sleeps when nobody’s playing, like everybody in television.</p></footer>
+<footer><p>ShowMastr runs on a <a href="https://fly.io/sprites">Fly.io Sprite</a>. <a href="https://github.com/ANTONINEUTRON/ShowMastr">See the code</a></p></footer>
 </body>
 </html>

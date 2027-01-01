@@ -1,8 +1,8 @@
 {
-  "name": "symbal-showmastr",
+  "name": "showmastr",
   "version": "1.0.0",
   "private": true,
-  "description": "Chip Tinsel, a personal game show host who lives on a Fly.io Sprite. Invite a friend, play on camera, keep the recording and the sweater.",
+  "description": "An AI producer and host for creators. Give it an idea and a guest, and it plans, hosts and delivers a game show episode.",
   "type": "module",
   "engines": { "node": ">=22.18.0" },
   "scripts": {

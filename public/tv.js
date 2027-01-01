@@ -1,188 +1,206 @@
-import { draw } from "./sweater.js";
-
-/** The picture everybody sees, and what gets recorded: 1280 by 720, drawn again for every frame. */
-const [WIDE, HIGH] = [1280, 720];
-const PANEL = { wide: 480, high: 360, top: 44, left: [32, 768] };
-const GOLD = "#ffc93c";
+/** The picture everybody sees and what gets recorded, drawn again for every frame. `tall` is the same show for a vertical clip. */
+const SHAPES = {
+  wide: { wide: 1280, high: 720, title: 47, panels: [[32, 72, 596, 372], [652, 72, 596, 372]], mark: [640, 258, 50], board: [32, 464, 1216, 228], size: 1 },
+  tall: { wide: 720, high: 1280, title: 66, panels: [[32, 128, 656, 396], [32, 544, 656, 396]], mark: [614, 534, 50], board: [32, 960, 656, 288], size: 0.92 },
+};
 const PAPER = "#fbf7fc";
-const DARK = "#1a0626";
-const BULBS = ["#ff4d5e", "#35d07f", "#ffd75e", "#ff9cf0"];
-const KNIT = 1800;
+const INK = "#120b18";
+const GREEN = "#08703a";
+
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const light = (parts) => parts.map((one) => one / 255).map((one) => (one <= 0.04045 ? one / 12.92 : ((one + 0.055) / 1.055) ** 2.4)).reduce((sum, one, i) => sum + one * [0.2126, 0.7152, 0.0722][i], 0);
+/** The creator can pick any colour, so words on it and words in it are kept readable. */
+export function shades(hex) {
+  let bright = rgb(hex);
+  while (light(bright) < 0.22) bright = bright.map((one) => Math.ceil(one + (255 - one) * 0.12));
+  return { main: hex, on: light(rgb(hex)) > 0.22 ? INK : PAPER, bright: `rgb(${bright})` };
+}
 
 export class Television {
-  constructor(canvas, videos) {
+  constructor(canvas, shape = "wide") {
     this.canvas = canvas;
     this.pen = canvas.getContext("2d");
-    /** One for each player's place, or null for Chip and anybody without a camera. */
-    this.videos = videos;
+    this.shape = SHAPES[shape];
+    /** One for each player's place, or null for the host and anybody without a camera. */
+    this.videos = [null, null];
     this.view = null;
     this.drift = 0;
     this.talking = false;
-    this.chip = Object.assign(new Image(), { src: "/chip.svg" });
-    this.wool = [0, 1].map(() => Object.assign(document.createElement("canvas"), { width: 704, height: 560 }));
-    this.knitted = ["", ""];
-    this.knitting = [0, 0];
     this.calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
-  show(view) {
-    this.view = view;
-    this.drift = view.now - Date.now();
-    view.players.forEach(({ patches }, i) => {
-      const now = JSON.stringify(patches);
-      if (now === this.knitted[i]) return;
-      const newest = view.result?.roundTo && !this.calm ? view.step.round : -1;
-      this.knitted[i] = now;
-      this.knitting[i] = newest < 0 ? 0 : performance.now();
-      if (patches.length) draw(this.wool[i], patches, newest < 0 ? {} : { newest, until: 0 });
-    });
-  }
+  show(view) { this.view = view; this.drift = view.now - Date.now(); this.shade = shades(view.colour); }
   start() { if (!this.on) { this.on = true; const next = (now) => { if (!this.on) return; this.frame(now); requestAnimationFrame(next); }; requestAnimationFrame(next); } }
   stop() { this.on = false; }
 
   frame(now) {
-    const { pen, view } = this;
+    const { pen, view, shape, shade } = this;
     if (!view) return;
-    pen.setTransform(this.canvas.width / WIDE, 0, 0, this.canvas.height / HIGH, 0, 0);
-    const sky = pen.createRadialGradient(640, 200, 40, 640, 360, 800);
-    sky.addColorStop(0, "#6a1fa8"); sky.addColorStop(0.55, "#2c0a45"); sky.addColorStop(1, "#0d0416");
-    pen.fillStyle = sky;
-    pen.fillRect(0, 0, WIDE, HIGH);
-    for (let i = 0; i < 40; i++) this.dot(16 + i * 32, 16, 6, BULBS[i % 4], (i + Math.floor(now / 600)) % 2 || this.calm ? 1 : 0.3);
-    view.players.forEach((player, i) => this.player(player, i, now));
-    if (view.players.length < 2) this.empty();
-    this.middle(now);
+    pen.setTransform(this.canvas.width / shape.wide, 0, 0, this.canvas.height / shape.high, 0, 0);
+    pen.fillStyle = INK; pen.fillRect(0, 0, shape.wide, shape.high);
+    const glow = pen.createRadialGradient(shape.wide / 2, 0, 0, shape.wide / 2, 0, shape.wide * 0.75);
+    glow.addColorStop(0, `${shade.main}70`); glow.addColorStop(1, `${shade.main}00`);
+    pen.fillStyle = glow; pen.fillRect(0, 0, shape.wide, shape.high);
+    this.heading();
+    [0, 1].forEach((i) => (view.players[i] ? this.player(view.players[i], i, now) : this.empty(i)));
+    this.mark(now);
+    if (view.winners && !this.calm) this.confetti(now);
     this.board();
   }
 
+  heading() {
+    const { view, shape, shade } = this;
+    const { step } = view;
+    const round = step && `Round ${step.round + 1} of ${view.rounds}: ${step.title}`;
+    const title = view.outline?.title ?? "";
+    if (shape === SHAPES.wide) {
+      this.words(title, 36, shape.title, 28, PAPER, { align: "left", face: "Unbounded", most: round ? 640 : 1200 });
+      if (round) this.words(round, shape.wide - 36, shape.title - 2, 23, shade.bright, { align: "right", weight: 650, most: 520 });
+    } else {
+      this.words(title, shape.wide / 2, round ? 56 : 80, 36, PAPER, { face: "Unbounded", most: 656 });
+      if (round) this.words(round, shape.wide / 2, 102, 27, shade.bright, { weight: 650, most: 656 });
+    }
+  }
+
   player(player, i, now) {
-    const { pen, view } = this;
-    const [left, { wide, high, top }] = [PANEL.left[i], PANEL];
-    const crowned = view.winners?.includes(i);
+    const { pen, view, shade } = this;
+    const [left, top, wide, high] = this.shape.panels[i];
+    const ahead = view.winners?.includes(i) || view.result?.roundTo?.includes(i);
     pen.save();
-    this.box(left, top, wide, high, 22); pen.clip();
-    pen.fillStyle = "#1f0c2f"; pen.fillRect(left, top, wide, high);
+    this.box(left, top, wide, high, 20); pen.clip();
+    pen.fillStyle = player.ai ? shade.main : "#2a2033"; pen.fillRect(left, top, wide, high);
     const video = this.videos[i];
     if (video?.videoWidth) this.cover(video, left, top, wide, high);
-    else if (player.chip) pen.drawImage(this.chip, left + 90, top + 20 + (this.talking && !this.calm ? Math.sin(now / 90) * 5 : 0), 300, 400);
-    else { this.dot(left + wide / 2, top + 160, 84, ["#ff8c00", "#8b2be2"][i], 1); this.words(player.name.slice(0, 1).toUpperCase(), left + wide / 2, top + 192, 90, PAPER, { face: "Unbounded" }); }
-    // The winner wears it: heads go through the hole.
-    if (crowned && player.patches.length) pen.drawImage(this.wool[i], left + 10, top + high * 0.42, wide - 20, (wide - 20) * 0.8);
+    else if (player.ai) this.bars(left + wide / 2, top + high / 2 - 16, 190, shade.on, now);
+    else this.words(player.name.slice(0, 1).toUpperCase(), left + wide / 2, top + high / 2 + 26, 120, shade.bright, { face: "Unbounded" });
     pen.restore();
-    pen.lineWidth = 6; pen.strokeStyle = crowned || view.result?.roundTo?.includes(i) ? GOLD : ["#ff8c00", "#8b2be2"][i];
-    this.box(left, top, wide, high, 22); pen.stroke();
+    if (ahead) { pen.lineWidth = 8; pen.strokeStyle = shade.bright; this.box(left, top, wide, high, 20); pen.stroke(); }
 
-    const y = top + high + 14;
-    pen.fillStyle = DARK; this.box(left, y, wide, 56, 16); pen.fill();
-    this.words(player.name + (player.here ? "" : " (gone)"), left + 20, y + 38, 28, PAPER, { align: "left", most: wide - 250, weight: 700 });
+    // Name, rounds won and points, on the picture like any other show.
+    const y = top + high - 68;
+    const [bar, text] = i === 0 ? [shade.main, shade.on] : [PAPER, INK];
     const gained = view.result?.points[i];
-    this.words(gained ? `+${gained}  ${player.points}` : String(player.points), left + wide - (crowned || !player.patches.length ? 20 : 126), y + 40, 32, GOLD, { align: "right", face: "Unbounded" });
-    if (!crowned && player.patches.length) {
-      if (this.knitting[i]) {
-        const part = Math.min(1, (now - this.knitting[i]) / KNIT);
-        draw(this.wool[i], player.patches, part < 1 ? { newest: view.step?.round ?? -1, until: Math.floor(part * 144) } : {});
-        if (part === 1) this.knitting[i] = 0;
-      }
-      const big = this.knitting[i] ? 1.9 : 1;
-      pen.drawImage(this.wool[i], left + wide - 112 * big, y + 58 - 90 * big, 112 * big, 90 * big);
-    }
+    const points = `${player.points}${gained ? `  +${gained}` : ""}`;
+    const name = player.name + (player.here ? "" : " (away)");
+    pen.font = "700 27px Onest, sans-serif"; const nameWide = Math.min(260, pen.measureText(name).width);
+    pen.font = "800 27px Unbounded, sans-serif"; const pointsWide = pen.measureText(points).width;
+    const all = nameWide + pointsWide + 58 + player.wins.length * 22;
+    pen.fillStyle = bar; this.box(left + 16, y, all, 52, 14); pen.fill();
+    this.words(name, left + 34, y + 36, 27, text, { align: "left", weight: 700, most: nameWide + 1 });
+    player.wins.forEach((won, j) => { const x = left + 56 + nameWide + j * 22; pen.beginPath(); pen.arc(x, y + 26, 7, 0, 7); pen.lineWidth = 2.5; pen.strokeStyle = text; pen.stroke(); if (won) { pen.fillStyle = text; pen.fill(); } });
+    this.words(points, left + 16 + all - 18, y + 36, 27, text, { align: "right", face: "Unbounded" });
+    if (view.winners?.includes(i)) { pen.fillStyle = shade.bright; this.box(left + 16, top + 16, 166, 48, 14); pen.fill(); this.words("Winner", left + 99, top + 50, 25, INK, { face: "Unbounded" }); }
   }
-  empty() {
+  empty(i) {
     const { pen } = this;
-    const left = PANEL.left[1];
-    pen.setLineDash([14, 12]); pen.lineWidth = 5; pen.strokeStyle = "#a37fba"; this.box(left, PANEL.top, PANEL.wide, PANEL.high, 22); pen.stroke(); pen.setLineDash([]);
-    this.words("Your friend goes here", left + PANEL.wide / 2, PANEL.top + 190, 30, PAPER, { weight: 650 });
+    const [left, top, wide, high] = this.shape.panels[i];
+    pen.setLineDash([12, 12]); pen.lineWidth = 3; pen.strokeStyle = "#8d7f99"; this.box(left + 2, top + 2, wide - 4, high - 4, 20); pen.stroke(); pen.setLineDash([]);
+    this.words("Your guest goes here", left + wide / 2, top + high / 2 + 10, 28, PAPER, { weight: 650 });
   }
 
-  middle(now) {
-    const { pen, view } = this;
-    const { phase, step, until } = view;
-    const bob = this.talking && !this.calm ? Math.sin(now / 90) * 6 : 0;
-    const chipPlays = view.players.some(({ chip }) => chip);
-    if (step) {
-      this.words(`Round ${step.round + 1} of ${view.rounds}`, 640, 66, 21, PAPER, { weight: 600, most: 230 });
-      this.words(step.title, 640, 98, 24, GOLD, { face: "Unbounded", most: 232, lines: 2 });
-    }
-    if (phase === "act" && until) {
-      const left = Math.max(0, until - Date.now() - this.drift);
-      const late = left < 5000;
-      pen.lineWidth = 12; pen.lineCap = "round";
-      pen.strokeStyle = "#ffffff30"; pen.beginPath(); pen.arc(640, 204, 48, 0, 7); pen.stroke();
-      pen.strokeStyle = late ? "#ff6270" : GOLD; pen.beginPath(); pen.arc(640, 204, 48, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * left) / Math.max(1, until - view.began)); pen.stroke();
-      this.words(String(Math.ceil(left / 1000)), 640, 218, 38, PAPER, { face: "Unbounded" });
-      if (!chipPlays) pen.drawImage(this.chip, 555, 262, 170, 227);
-    } else if (!chipPlays || !step) pen.drawImage(this.chip, 530, 160 + bob, 220, 293);
-    else this.words(phase === "judging" ? "Judging" : "", 640, 220, 26, GOLD, { face: "Unbounded" });
+  /** The host: bars that move when it talks. While the clock is running it's the clock. */
+  mark(now) {
+    const { pen, view, shade } = this;
+    const [x, y, size] = this.shape.mark;
+    const clock = view.phase === "act" && view.until;
+    if (!clock && view.players.some(({ ai }) => ai)) return;
+    pen.fillStyle = INK; pen.beginPath(); pen.arc(x, y, size + 12, 0, 7); pen.fill();
+    pen.fillStyle = shade.main; pen.beginPath(); pen.arc(x, y, size - 4, 0, 7); pen.fill();
+    if (!clock) return this.bars(x, y, size, shade.on, now);
+    const left = Math.max(0, view.until - Date.now() - this.drift);
+    pen.lineWidth = 8; pen.lineCap = "round"; pen.strokeStyle = left < 5000 ? "#ff6270" : PAPER;
+    pen.beginPath(); pen.arc(x, y, size + 3, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * left) / Math.max(1, view.until - view.began)); pen.stroke();
+    this.words(String(Math.ceil(left / 1000)), x, y + 13, 36, shade.on, { face: "Unbounded" });
+  }
+  bars(x, y, wide, colour, now) {
+    const { pen } = this;
+    pen.lineWidth = wide / 9; pen.lineCap = "round"; pen.strokeStyle = colour;
+    [0.18, 0.42, 0.7, 0.42, 0.18].forEach((tall, i) => {
+      const half = (wide * tall * (this.talking && !this.calm ? 0.55 + 0.6 * Math.abs(Math.sin(now / 130 + i * 1.7)) : 1)) / 2;
+      const at = x + (i - 2) * (wide / 4.6);
+      pen.beginPath(); pen.moveTo(at, y - half); pen.lineTo(at, y + half); pen.stroke();
+    });
   }
 
-  /** What's going on, in words, so the recording makes sense on its own. */
+  /** What's going on, in words, so a recording makes sense with the sound off. */
   board() {
-    const { pen, view } = this;
+    const { pen, view, shade } = this;
     const { phase, step, line } = view;
-    const [left, top, wide, high] = [32, 494, 1216, 200];
-    pen.fillStyle = PAPER; this.box(left, top, wide, high, 22); pen.fill();
-    pen.lineWidth = 8; pen.strokeStyle = "#e0182d"; pen.setLineDash([22, 22]); this.box(left, top, wide, high, 22); pen.stroke();
-    pen.strokeStyle = "#0fa958"; pen.lineDashOffset = 22; pen.stroke(); pen.setLineDash([]); pen.lineDashOffset = 0;
-    const say = (words, more = {}) => this.words(words, 640, top + 30, 36, DARK, { weight: 650, most: wide - 90, lines: 4, middle: high - 60, ...more });
-    if (phase === "lobby") return say("Chip is doing his hair. The show starts when you're both here.");
-    if (phase === "writing") return say("Chip is writing your show...");
-    if (step?.question && (phase === "act" || phase === "reveal" || phase === "judging")) {
-      this.words(step.question.question, 640, top + 46, 30, DARK, { weight: 700, most: wide - 80 });
+    const [left, top, wide, high] = this.shape.board;
+    const [middle, big] = [left + wide / 2, this.shape.size];
+    pen.fillStyle = PAPER; this.box(left, top, wide, high, 20); pen.fill();
+    const say = (words, more = {}) => this.words(words, middle, top + 20, 38 * big, INK, { weight: 650, most: wide - 80, lines: 5, middle: high - 40, ...more });
+    const tile = (x, y, w, h, words, right) => { pen.fillStyle = right ? GREEN : "#2a2033"; this.box(x, y, w, h, 14); pen.fill(); this.words(words, x + w / 2, y + h / 2 + 10, 28 * big, PAPER, { weight: 650, most: w - 84 }); };
+    const half = (wide - 52) / 2;
+    const at = (i) => left + 20 + i * (half + 12);
+    if (phase === "lobby") return say(view.outline?.hook ?? "Starting soon");
+    if (phase === "writing") return say("Starting in a moment");
+    if (step?.question && phase !== "intro") {
+      const row = (high - 104) / 2 - 6;
+      this.words(step.question.question, middle, top + 10, 31 * big, INK, { weight: 700, most: wide - 60, lines: 2, middle: 80 });
       step.question.options.forEach((option, i) => {
-        const [x, y] = [left + 24 + (i % 2) * 590, top + 66 + Math.floor(i / 2) * 62];
-        const right = step.question.correct === i;
-        pen.fillStyle = right ? "#08703a" : "#2b1440"; this.box(x, y, 578, 54, 14); pen.fill();
-        this.words(option, x + 289, y + 37, 27, PAPER, { weight: 650, most: 440 });
-        step.picked.forEach((pick, who) => { if (pick === i && step.question.correct !== null) this.dot(x + (who ? 548 : 30), y + 27, 13, ["#ff8c00", "#b46bff"][who], 1); });
+        const [x, y] = [at(i % 2), top + 92 + Math.floor(i / 2) * (row + 10)];
+        tile(x, y, half, row, option, step.question.correct === i);
+        step.picked.forEach((pick, who) => { if (pick !== i || step.question.correct === null) return; pen.fillStyle = who ? PAPER : shade.bright; pen.beginPath(); pen.arc(who ? x + half - 24 : x + 24, y + row / 2, 11, 0, 7); pen.fill(); });
       });
       return;
     }
     if (phase === "act" && step?.kind === "badly") {
-      const last = step.guesses.slice(-3).map(({ words }) => `"${words}"`).join("   ");
-      return say(step.clue ?? (last ? `Is it... ${last}` : `${view.players[step.by].name} is explaining. Badly.`));
+      const last = step.guesses.slice(-3).map(({ words }) => `“${words}”`).join("  ");
+      return say(step.clue ?? (last ? `Is it ${last}` : `${view.players[step.by].name} is explaining something, badly`));
     }
     if (phase === "act" && step?.clues) {
       const last = step.guesses.at(-1);
-      this.words(`Clue ${step.clues.length} of 5, for ${120 - 20 * step.clues.length} points`, 640, top + 44, 24, "#a01022", { weight: 700 });
-      if (last) this.words(`"${last.words}"? No!`, 640, top + 180, 24, "#5b2a72", { weight: 650, most: wide - 90 });
-      return this.words(step.clues.at(-1), 640, top + 54, 38, DARK, { weight: 700, most: wide - 90, lines: 2, middle: 96 });
+      this.words(`Clue ${step.clues.length} of 5, worth ${120 - 20 * step.clues.length}`, middle, top + 44, 25, "#5c4b69", { weight: 700 });
+      if (last) this.words(`Not “${last.words}”`, middle, top + high - 22, 25, "#a01022", { weight: 650, most: wide - 80 });
+      return this.words(step.clues.at(-1), middle, top + 54, 40 * big, INK, { weight: 700, most: wide - 80, lines: 4, middle: high - 110 });
     }
     if (phase === "act" && step?.product) return say(`${view.players[step.by].name} is selling: ${step.product}`);
     if (step?.figure && (phase === "act" || phase === "reveal")) {
-      this.words(phase === "act" ? step.figure : line.words, 640, top + 14, 32, DARK, { weight: 700, most: wide - 90, lines: 2, middle: 96 });
-      step.numbers.forEach((one, i) => {
-        const x = left + 24 + i * 590;
-        pen.fillStyle = view.result?.points[i] ? "#08703a" : "#2b1440"; this.box(x, top + 118, 578, 60, 14); pen.fill();
-        this.words(`${view.players[i].name}: ${one === null ? (phase === "act" ? "thinking..." : "nothing") : phase === "act" ? "locked in" : one}`, x + 289, top + 158, 30, PAPER, { weight: 700, most: 540 });
-      });
+      this.words(phase === "act" ? step.figure : line.words, middle, top + 12, 33 * big, INK, { weight: 700, most: wide - 70, lines: 4, middle: high - 108 });
+      step.numbers.forEach((one, i) => tile(at(i), top + high - 84, half, 64, `${view.players[i].name}: ${one === null ? (phase === "act" ? "thinking" : "nothing") : phase === "act" ? "locked in" : one}`, view.result?.points[i]));
       return;
     }
     if (phase === "act" && step?.task) return say(step.task);
-    if (phase === "judging") return say(step?.kind === "dare" ? "Chip is looking very closely..." : "Chip is thinking. It takes a while.");
+    if (phase === "judging") return say(step?.kind === "dare" ? "Let me look at those" : "Let me think about that");
     return say(line?.words ?? "");
   }
 
-  dot(x, y, size, colour, strength) { const { pen } = this; pen.globalAlpha = strength; pen.fillStyle = colour; pen.beginPath(); pen.arc(x, y, size, 0, 7); pen.fill(); pen.globalAlpha = 1; }
+  confetti(now) {
+    const { pen, shape, shade } = this;
+    for (let i = 0; i < 46; i++) {
+      const x = ((i * 197) % shape.wide) + Math.sin(now / 500 + i) * 18;
+      const y = ((now * (0.1 + (i % 5) * 0.025) + i * 131) % (shape.high + 40)) - 20;
+      pen.save(); pen.translate(x, y); pen.rotate(now / 400 + i); pen.fillStyle = i % 2 ? shade.bright : PAPER; pen.fillRect(-7, -4, 14, 8); pen.restore();
+    }
+  }
   box(x, y, wide, high, round) { this.pen.beginPath(); this.pen.roundRect(x, y, wide, high, round); }
   /** Fills the space and cuts off what sticks out. Not mirrored, so words people hold up can be read in the recording. */
   cover(video, left, top, wide, high) {
-    const { pen } = this;
     const scale = Math.max(wide / video.videoWidth, high / video.videoHeight);
     const [w, h] = [video.videoWidth * scale, video.videoHeight * scale];
-    pen.drawImage(video, left + (wide - w) / 2, top + (high - h) / 2, w, h);
+    this.pen.drawImage(video, left + (wide - w) / 2, top + (high - h) / 2, w, h);
   }
   words(text, x, y, size, colour, { align = "center", face = "Onest", weight = 800, most = 1200, lines = 1, middle = 0 } = {}) {
     const { pen } = this;
     pen.textAlign = align; pen.fillStyle = colour;
     let rows = [];
     // Smaller and smaller until it fits.
-    for (let now = size; now > 12; now -= 2) {
+    for (let now = Math.round(size); now > 12; now -= 2) {
       pen.font = `${weight} ${now}px ${face}, sans-serif`;
       rows = [""];
       for (const word of text.split(" ")) { const longer = rows.at(-1) ? `${rows.at(-1)} ${word}` : word; if (rows.at(-1) && lines > 1 && pen.measureText(longer).width > most) rows.push(word); else rows[rows.length - 1] = longer; }
       size = now;
-      if (rows.length <= lines && rows.every((row) => pen.measureText(row).width <= most)) break;
+      if (rows.length <= lines && rows.every((row) => pen.measureText(row).width <= most) && (!middle || rows.length * size * 1.25 <= middle)) break;
     }
     const start = middle ? y + (middle - rows.length * size * 1.25) / 2 + size : y;
     rows.forEach((row, i) => pen.fillText(row, x, start + i * size * 1.25));
   }
 }
+
+/** For the front page. It's marked there as an example. */
+export const SAMPLE = {
+  colour: "#ff8c00", phase: "reveal", rounds: 3, now: Date.now(), winners: null, line: null, outline: { title: "Lagos on a Plate" },
+  players: [{ name: "You", ai: false, points: 240, wins: [true, null, null], here: true }, { name: "Guest", ai: false, points: 185, wins: [false, null, null], here: true }],
+  result: { points: [82, 0], roundTo: null },
+  step: { kind: "quiz", round: 1, title: "Know Your Soup", question: { question: "Egusi soup is made with the seeds of which plant?", options: ["Melon", "Pumpkin", "Okra", "Cocoa"], correct: 0 }, picked: [0, 1] },
+};

@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Room, Seat } from "./studio.ts";
 
-/** Every show and everything Chip remembers, in one file on the Sprite's own disk, which is still there after it sleeps. */
+/** Every show and every creator's past episodes, in one file on the Sprite's own disk, which is still there after it sleeps. */
 export class Store {
   private readonly db: DatabaseSync;
   constructor(path: string) {
@@ -20,7 +20,8 @@ export class Store {
 
   seat(id: string): Seat {
     const row = this.db.prepare("SELECT state FROM seats WHERE id = ?").get(id) as { state: string } | undefined;
-    return row ? (JSON.parse(row.state) as Seat) : { past: [], used: [], greeting: null };
+    const known = row && (JSON.parse(row.state) as Seat);
+    return known && "idea" in known ? known : { past: [], used: [], idea: null };
   }
   keepSeat(id: string, seat: Seat, now = Date.now()) {
     this.db.prepare("INSERT INTO seats (id, state, seen) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET state = excluded.state, seen = excluded.seen").run(id, JSON.stringify(seat), now);
@@ -32,7 +33,9 @@ export class Store {
 
   room(code: string): Room | null {
     const row = this.db.prepare("SELECT state FROM rooms WHERE code = ?").get(code) as { state: string } | undefined;
-    return row ? (JSON.parse(row.state) as Room) : null;
+    const known = row && (JSON.parse(row.state) as Room);
+    // One from before shows had a plan can't be played any more.
+    return known && "outline" in known ? known : null;
   }
   keepRoom(room: Room, now = Date.now()) {
     this.db.prepare("INSERT INTO rooms (code, state, changed) VALUES (?, ?, ?) ON CONFLICT (code) DO UPDATE SET state = excluded.state, changed = excluded.changed").run(room.code, JSON.stringify(room), now);
@@ -45,7 +48,7 @@ export class Store {
     this.db.prepare("DELETE FROM used WHERE day < ?").run(new Date(now).toISOString().slice(0, 10));
   }
 
-  /** Only lines Chip really said can be spoken, so nobody can use this as a free voice. */
+  /** Only lines the host really said can be spoken, so nobody can use this as a free voice. */
   addLine(owner: string, words: string): string {
     const hash = createHash("sha256").update(`${owner}\n${words}`).digest("hex").slice(0, 32);
     this.db.prepare("INSERT OR IGNORE INTO lines (hash, owner, words) VALUES (?, ?, ?)").run(hash, owner, words);

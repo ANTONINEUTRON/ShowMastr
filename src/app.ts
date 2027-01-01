@@ -34,18 +34,20 @@ export function makeApp({ store, host = new Host(), voice = { speak, listen }, p
     host: () => (store.use("ai", LIMITS.ai) ? host : understudy),
     speak: (words) => (store.use("voice", LIMITS.voice) ? voice.speak(words) : Promise.reject(new Error("today's voice limit is reached"))),
   });
-  const allowShow = (seat: string, from: string) => { if (!store.use(`shows:${seat}`, LIMITS.shows) || !store.use(`shows:${from}`, LIMITS.showsAnAddress)) throw new Refused("Chip has done all his shows for today. His voice needs a rest. Come back tomorrow.", 429); };
-  const agreed = (body: Body) => { if (body.agreed !== true) throw new Refused("Tick the box first, so Chip knows you're happy to be on television.", 400); };
+  const allowShow = (seat: string, from: string) => { if (!store.use(`shows:${seat}`, LIMITS.shows) || !store.use(`shows:${from}`, LIMITS.showsAnAddress)) throw new Refused("That’s all the shows for today. Come back tomorrow.", 429); };
+  const agreed = (body: Body) => { if (body.agreed !== true) throw new Refused("Tick the box first, so we know you’re 18 and happy to be filmed.", 400); };
 
   type Body = Record<string, unknown>;
   /** Everything a player can do in a show they're in. */
   const moves: Record<string, (room: Room, seat: string, body: Body, from: string) => void> = {
-    start(room, seat, body, from) { studio.placeOf(room, seat); allowShow(seat, from); studio.start(room, seat, body.alone === true); },
+    start(room, seat, body, from) { studio.placeOf(room, seat); if (room.phase === "over") allowShow(seat, from); studio.start(room, seat, body.alone === true); },
+    change: (room, seat, body) => studio.change(room, seat, words(body.words, 300, "Say what to change first.")),
+    approve: (room, seat, body) => studio.approve(room, seat, words(body.title, 60, "Give the episode a title.")),
     pick: (room, seat, body) => studio.pick(room, seat, Number(body.option)),
     guess: (room, seat, body) => studio.guess(room, seat, words(body.words, 60, "Type a guess first.")),
     number: (room, seat, body) => studio.number(room, seat, words(body.words, 30, "Type a number first.")),
     say: (room, seat, body) => studio.hear(room, seat, typeof body.words === "string" ? body.words.trim().slice(0, 800) : ""),
-    tell: (room, seat, body) => studio.show(room, seat, { words: words(body.words, 200, "Tell Chip what you're doing.") }),
+    tell: (room, seat, body) => studio.show(room, seat, { words: words(body.words, 200, "Say what you’re doing first.") }),
     // Passed straight to the other player and never kept: how the two browsers find each other for the video.
     signal(room, seat, body) { const me = studio.placeOf(room, seat); const other = room.players[1 - me]; const line = other && live.get(room.code)?.get(other.id); if (line) send(line, "signal", body); },
   };
@@ -59,8 +61,8 @@ export function makeApp({ store, host = new Host(), voice = { speak, listen }, p
     const seat = contestant(request, response);
     const [, , what = "", code = "", rest = ""] = pathname.split("/");
     if (method === "GET") {
-      if (what === "me") return json(response, 200, { greeting: store.seat(seat).greeting, past: store.seat(seat).past });
-      if (what === "look") { const room = studio.get(code); return json(response, 200, { by: room.players[0]!.name, game: room.game, rounds: room.rounds, theme: room.theme, mine: room.players.some(({ id }) => id === seat), full: room.players.length > 1 }); }
+      if (what === "me") return json(response, 200, { idea: store.seat(seat).idea, past: store.seat(seat).past.map(({ title, with: guest, points, won }) => ({ title, with: guest, points, won })) });
+      if (what === "look") { const room = studio.get(code); return json(response, 200, { by: room.players[0]!.name, title: room.outline?.title ?? null, hook: room.outline?.hook ?? null, game: room.game, rounds: room.rounds, phase: room.phase, mine: room.players.some(({ id }) => id === seat), full: room.players.length > 1 }); }
       if (what === "live") return watch(studio.get(code), seat, response);
       if (what === "sound") { const room = studio.get(code); studio.placeOf(room, seat); return sound(room, rest, response); }
       throw new Refused("No such thing.", 404);
@@ -73,7 +75,7 @@ export function makeApp({ store, host = new Host(), voice = { speak, listen }, p
     if (what === "hear") return hear(request, response, studio.get(code), seat, type);
     if (what === "photo") {
       const room = studio.get(code);
-      if (type !== "image/jpeg") throw new Refused("Chip can't look at that.", 415);
+      if (type !== "image/jpeg") throw new Refused("Photos only.", 415);
       const photo = await read(request, LONGEST_PHOTO);
       if (photo[0] !== 0xff || photo[1] !== 0xd8) throw new Refused("That isn't a photo.", 415);
       studio.show(room, seat, { photo: Buffer.from(photo).toString("base64") });
@@ -83,12 +85,14 @@ export function makeApp({ store, host = new Host(), voice = { speak, listen }, p
     const body = parse(await read(request, 30_000));
     if (what === "open") {
       agreed(body);
-      const room = studio.open(seat, { name: words(body.name, 20, "What should Chip call you?"), game: String(body.game), rounds: Number(body.rounds), theme: typeof body.theme === "string" ? body.theme.trim().slice(0, 120) : "" });
+      const about = { name: words(body.name, 20, "What’s your name?"), idea: words(body.idea, 300, "Say what the show is about."), game: String(body.game), rounds: Number(body.rounds), colour: String(body.colour) };
+      allowShow(seat, visitor(request));
+      const room = studio.open(seat, about);
       return json(response, 200, { code: room.code });
     }
     if (what === "forget") { store.forgetSeat(seat); return json(response, 200, {}); }
     const room = studio.get(code);
-    if (what === "join") { agreed(body); studio.join(code, seat, words(body.name, 20, "What should Chip call you?")); return json(response, 200, { code }); }
+    if (what === "join") { agreed(body); studio.join(code, seat, words(body.name, 20, "What’s your name?")); return json(response, 200, { code }); }
     const move = Object.hasOwn(moves, what) ? moves[what] : undefined;
     if (!move) throw new Refused("No such thing.", 404);
     move(room, seat, body, visitor(request));
@@ -96,10 +100,10 @@ export function makeApp({ store, host = new Host(), voice = { speak, listen }, p
   }
 
   async function hear(request: IncomingMessage, response: ServerResponse, room: Room, seat: string, type: string) {
-    if (!SOUND.test(type)) throw new Refused("Chip can't listen to that.", 415);
+    if (!SOUND.test(type)) throw new Refused("Sound only.", 415);
     studio.placeOf(room, seat);
     const step = room.steps[room.at];
-    if ((step?.kind !== "badly" && step?.kind !== "sell") || room.heard !== null) throw new Refused("Chip isn't listening right now.");
+    if ((step?.kind !== "badly" && step?.kind !== "sell") || room.heard !== null) throw new Refused("Nobody’s listening for that right now.");
     const recording = await read(request, LONGEST_SOUND);
     let heard = "";
     if (store.use("voice", LIMITS.voice)) try { heard = (await voice.listen(recording, type)).slice(0, 800); } catch (error) { warn("Listening failed", error); }
@@ -130,7 +134,7 @@ export function makeApp({ store, host = new Host(), voice = { speak, listen }, p
 
   function sound(room: Room, hash: string, response: ServerResponse) {
     const audio = store.line(room.code, hash)?.audio;
-    if (!audio) throw new Refused("Chip never said that.", 404);
+    if (!audio) throw new Refused("That was never said.", 404);
     response.writeHead(200, { ...HEADERS, "content-type": "audio/mpeg", "content-length": audio.byteLength, "cache-control": "private, max-age=86400" }).end(audio);
   }
 
@@ -138,7 +142,7 @@ export function makeApp({ store, host = new Host(), voice = { speak, listen }, p
     answer(request, response).catch((error: unknown) => {
       if (!(error instanceof Refused)) warn("Unexpected", error);
       if (response.headersSent) return response.destroy();
-      const { status, message } = error instanceof Refused ? error : { status: 500, message: "The set fell down. Please try again." };
+      const { status, message } = error instanceof Refused ? error : { status: 500, message: "Something broke. Please try again." };
       json(response, status, { error: message });
     });
   });
@@ -150,7 +154,7 @@ const json = (response: ServerResponse, status: number, body: unknown) => { resp
 function words(value: unknown, most: number, otherwise: string) {
   const clean = typeof value === "string" ? value.trim() : "";
   if (!clean) throw new Refused(otherwise, 400);
-  if (clean.length > most) throw new Refused(`That's too long for television. Keep it under ${most + 1} letters.`, 400);
+  if (clean.length > most) throw new Refused(`That’s too long. Keep it under ${most + 1} letters.`, 400);
   return clean;
 }
 function parse(bytes: Uint8Array): Record<string, unknown> {

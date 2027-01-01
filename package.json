@@ -1,0 +1,13 @@
+{
+  "name": "sleigh-my-day",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A personal agent on a Fly.io Sprite that turns your to-do list into a tacky game show and knits you a sweater out of it.",
+  "type": "module",
+  "engines": { "node": ">=22.18.0" },
+  "scripts": {
+    "start": "node src/server.ts",
+    "morning": "node src/morning.ts",
+    "test": "node --test tests/*.test.ts"
+  }
+}

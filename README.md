@@ -86,4 +86,4 @@ fly sprites config update SPRITE --url-auth public
 
 ## Credits
 
-The games and fonts come from [Symbal](https://symbal.fun), by the same maker. The code was written for Hack-mas, with Claude Code. Fonts: Unbounded and Onest, under the SIL Open Font License (see `public/fonts`).
+The games and fonts come from [Symbal](https://symbal.fun), by the same maker. The code was written for Hack-mas. Fonts: Unbounded and Onest, under the SIL Open Font License (see `public/fonts`).

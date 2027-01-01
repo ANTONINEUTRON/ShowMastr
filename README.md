@@ -2,6 +2,8 @@
 
 **Your own game show, with your own terrible host.** Built for [Fly.io Hack-mas 2026](https://fly.io/hackmas/).
 
+**Play it: https://showmastr-cawbg.sprites.app**
+
 Chip Tinsel is a gingerbread man in a sequin jacket. He's also a personal agent who lives on a Fly.io Sprite. Pick a game, send a friend the link, and he does the rest: writes the show, gives the tasks out loud, listens, looks, judges, keeps score and knits.
 
 1. **Pick** a game, the number of rounds and, if you like, a theme.

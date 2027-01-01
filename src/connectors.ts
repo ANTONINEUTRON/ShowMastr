@@ -58,8 +58,9 @@ export async function write(system: string, input: unknown, schema: object, limi
   return JSON.parse((candidates?.[0]?.content?.parts ?? []).filter(({ thought }) => !thought).map(({ text = "" }) => text).join(""));
 }
 
+/** The name is spelt for the eye, so it's read out as words. */
 export async function speak(text: string): Promise<Uint8Array> {
-  const response = await call("deepgram", `/v1/speak?model=${VOICE}&encoding=mp3&bit_rate=${BIT_RATE}`, { type: "application/json", body: JSON.stringify({ text }), limit: 15_000 });
+  const response = await call("deepgram", `/v1/speak?model=${VOICE}&encoding=mp3&bit_rate=${BIT_RATE}`, { type: "application/json", body: JSON.stringify({ text: text.replaceAll("ShowMastr", "Show Master") }), limit: 15_000 });
   return new Uint8Array(await response.arrayBuffer());
 }
 

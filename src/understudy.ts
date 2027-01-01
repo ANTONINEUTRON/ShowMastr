@@ -2,7 +2,7 @@ import { spare } from "./knit.ts";
 import { PAIR, QUESTIONS, type Figure, type Kind, type Mystery, type Plan, type Product, type Question, type RoundPlan, type Secret } from "./game.ts";
 
 /** What Chip plays from when the AI is away, so a show never stops halfway. */
-export const OPENING = "Welcome to Tough Cookie, where friendships crumble and the prize is knitwear! I'm Chip Tinsel. Two players, one winner, zero taste. Let's play!";
+export const OPENING = "Welcome to Symbal ShowMastr, where friendships crumble and the prize is knitwear! I'm Chip Tinsel. Two players, one winner, zero taste. Let's play!";
 const TITLES: Record<Kind, string[]> = {
   quiz: ["Jingle or Bungle", "Know It Or Knit It", "The Fruitcake Finals"],
   badly: ["Lost in Translation", "What On Earth, Darling", "Badly Wrapped"],

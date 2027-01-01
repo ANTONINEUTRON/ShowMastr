@@ -32,7 +32,7 @@ export class Sound {
   /** When the server has no voice, the browser's own. It can't be recorded, but the words are on the screen. */
   own(words) {
     if (!globalThis.speechSynthesis) return;
-    return new Promise((done) => speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(words), { rate: 1.12, pitch: 1.1, lang: "en-US", onend: done, onerror: done })));
+    return new Promise((done) => speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(words.replaceAll("ShowMastr", "Show Master")), { rate: 1.12, pitch: 1.1, lang: "en-US", onend: done, onerror: done })));
   }
 }
 
@@ -50,7 +50,7 @@ export class Tape {
   async stop() {
     if (this.machine.state !== "inactive") await new Promise((done) => { this.machine.onstop = done; this.machine.stop(); });
     const type = this.type.split(";")[0] || "video/webm";
-    return new File(this.parts, `tough-cookie.${type.endsWith("mp4") ? "mp4" : "webm"}`, { type });
+    return new File(this.parts, `symbal-showmastr.${type.endsWith("mp4") ? "mp4" : "webm"}`, { type });
   }
 }
 

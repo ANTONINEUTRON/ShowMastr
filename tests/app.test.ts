@@ -37,7 +37,7 @@ function person() {
 const about = { name: "Ada", game: "mix", rounds: 3, theme: "", agreed: true };
 async function studio(more = {}) { const [ada, tobi] = [person(), person()]; const { body: { code } } = await ada.go("/api/open", { ...about, ...more }); await tobi.go(`/api/join/${code}`, { name: "Tobi", agreed: true }); return { ada, tobi, code: code as string }; }
 
-for (const [game, rounds, kinds] of [["mix", 5, ["badly", "dare", "clues", "sell", "closest"] as string[]], ["quiz", 1, ["quiz"] as string[]]] as const) test(`two friends play a whole show (${game}), and secrets stay secret until they're out`, async () => {
+for (const [game, rounds, kinds] of [["mix", 4, ["badly", "dare", "clues", "sell"] as string[]], ["closest", 1, ["closest"] as string[]], ["quiz", 2, ["quiz"] as string[]]] as const) test(`two friends play a whole show (${game}), and secrets stay secret until they're out`, async () => {
   const { ada, tobi, code } = await studio({ game, rounds });
   /** Plays whatever is on screen. Tobi always knows the answer because he peeks at the database. */
   const play = (who: ReturnType<typeof person>, knows: boolean) => { const did = new Set<string>(); return (view: View) => {
@@ -82,7 +82,7 @@ test("nobody outside a show can see, hear or play it", async () => {
 });
 test("bad requests are turned away", async () => {
   const { go } = person(); await go("/api/me"); const { body: { code } } = await go("/api/open", about);
-  for (const bad of [{ agreed: false }, { name: " " }, { name: "x".repeat(21) }, { game: "chess" }, { rounds: 99 }]) assert.equal((await go("/api/open", { ...about, ...bad })).status, 400, JSON.stringify(bad));
+  for (const bad of [{ agreed: false }, { name: " " }, { name: "x".repeat(21) }, { game: "chess" }, { rounds: 5 }, { rounds: 0 }]) assert.equal((await go("/api/open", { ...about, ...bad })).status, 400, JSON.stringify(bad));
   assert.equal((await go("/api/open", about, { "sec-fetch-site": "cross-site" })).status, 403); assert.equal((await go("/api/open", about, { "content-type": "text/plain" })).status, 415);
   for (const path of [`/api/constructor/${code}`, `/api/nope/${code}`, "/api/start/nowhere"]) assert.equal((await go(path, {})).status, 404, path);
   for (const path of ["/..%2fpackage.json", "/%2e%2e/src/app.ts", "/data/chip.db", "/%", "/api/live/nowhere"]) assert.equal((await go(path)).status, 404, path);

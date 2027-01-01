@@ -82,7 +82,7 @@ export class Studio {
     }
     room.players = room.players.map((one) => ({ ...one, points: 0, patches: Array<null>(room.rounds).fill(null) }));
     Object.assign(room, { plan: null, steps: [], at: 0, soFar: [0, 0], result: null, line: null });
-    void this.write(room);
+    this.go(this.write(room));
   }
 
   private async write(room: Room) {
@@ -112,9 +112,9 @@ export class Studio {
   /** Somebody is back, so a show that was waiting for them goes on. */
   back(room: Room) {
     if (!this.waiting.delete(room.code)) return;
-    if (room.steps.length === 0) void this.write(room);
+    if (room.steps.length === 0) this.go(this.write(room));
     else if (room.phase === "finale") this.over(room);
-    else void this.enter(room, room.at);
+    else this.go(this.enter(room, room.at));
   }
 
   private act(room: Room) {
@@ -185,7 +185,7 @@ export class Studio {
     const step = room.steps[room.at];
     if ((step?.kind !== "badly" && step?.kind !== "sell") || (room.phase !== "act" && room.phase !== "judging") || this.placeOf(room, seat) !== step.by) throw new Refused("Chip isn't listening right now.");
     room.heard ??= words;
-    if (step.kind === "sell" || room.phase === "judging" || room.players[1 - step.by!]!.chip) void this.judge(room); else this.keep(room);
+    if (step.kind === "sell" || room.phase === "judging" || room.players[1 - step.by!]!.chip) this.go(this.judge(room)); else this.keep(room);
   }
   show(room: Room, seat: string, entry: Exclude<Entry, null>) {
     const step = room.steps[room.at];
@@ -195,7 +195,7 @@ export class Studio {
     if (entries[place]) return;
     entries[place] = entry;
     room.shown[place] = true;
-    if (room.players.every((one, i) => one.chip || entries[i])) void this.judge(room); else this.keep(room);
+    if (room.players.every((one, i) => one.chip || entries[i])) this.go(this.judge(room)); else this.keep(room);
   }
 
   private endAct(room: Room) {
@@ -204,10 +204,10 @@ export class Studio {
     if (step.kind === "clues") return this.markClues(room, step);
     if (step.kind === "closest") return this.markClosest(room, step);
     const chipExplained = step.kind === "badly" && room.players[step.by!]!.chip;
-    if (chipExplained || (step.kind === "badly" && room.heard !== null)) return void this.judge(room);
+    if (chipExplained || (step.kind === "badly" && room.heard !== null)) return this.go(this.judge(room));
     // The last words and the photos are still on their way.
     const turn = this.move(room, "judging");
-    this.later(room, turn, WAIT_FOR_ENTRIES, () => void this.judge(room));
+    this.later(room, turn, WAIT_FOR_ENTRIES, () => this.go(this.judge(room)));
   }
 
   private markQuiz(room: Room, { question }: Step) {
@@ -215,22 +215,22 @@ export class Studio {
     const points = room.picks.map((one) => (one?.option === correct ? quick(one.left, SECONDS.quiz * 1000 * this.pace) : 0));
     const right = room.players.filter((_, i) => points[i]).map(({ name }) => name);
     const who = right.length === 2 ? "You both got it!" : right.length ? `${right[0]} got it!` : "Nobody got it!";
-    void this.reveal(room, points, `It's ${options[correct]}. ${who} ${aside}`, options[correct]!);
+    this.go(this.reveal(room, points, `It's ${options[correct]}. ${who} ${aside}`, options[correct]!));
   }
 
   private markClues(room: Room, { mystery }: Step) {
     const found = room.guesses.find(({ right }) => right);
     const thing = mystery!.thing;
-    if (!found) return void this.reveal(room, [0, 0], `It was: ${thing}. Five clues! I practically drew it for you.`, thing);
+    if (!found) return this.go(this.reveal(room, [0, 0], `It was: ${thing}. Five clues! I practically drew it for you.`, thing));
     const clues = found.clue === 0 ? "one clue" : `${found.clue + 1} clues`;
-    void this.reveal(room, this.only(found.by, clueWorth(found.clue)), `It was: ${thing}. ${room.players[found.by]!.name} got it with ${clues}!`, thing);
+    this.go(this.reveal(room, this.only(found.by, clueWorth(found.clue)), `It was: ${thing}. ${room.players[found.by]!.name} got it with ${clues}!`, thing));
   }
   private markClosest(room: Room, { figure }: Step) {
     const { answer, unit, aside } = figure!;
     const points = nearest(answer, room.numbers);
     const near = room.players.filter((_, i) => points[i]).map(({ name }) => name);
     const who = near.length === 0 ? "Nobody even tried." : near.length === 2 ? "You're exactly as close as each other!" : `${near[0]} is ${room.numbers[points.indexOf(100)] === answer ? "bang on" : "closest"}!`;
-    void this.reveal(room, points, `It's ${answer}${unit ? ` ${unit}` : ""}. ${who} ${aside}`, `${answer}${unit ? ` ${unit}` : ""}`);
+    this.go(this.reveal(room, points, `It's ${answer}${unit ? ` ${unit}` : ""}. ${who} ${aside}`, `${answer}${unit ? ` ${unit}` : ""}`));
   }
 
   private async judge(room: Room) {
@@ -285,7 +285,7 @@ export class Studio {
     if (this.stale(room, turn)) return;
     Object.assign(room, { players: settled.players, soFar: settled.round, result: { points, answer, roundTo }, line });
     const now = this.move(room, "reveal");
-    this.later(room, now, Math.max(4500, line.lasts) + 900, () => void (room.at + 1 < room.steps.length ? this.enter(room, room.at + 1) : this.finish(room)));
+    this.later(room, now, Math.max(4500, line.lasts) + 900, () => this.go(room.at + 1 < room.steps.length ? this.enter(room, room.at + 1) : this.finish(room)));
   }
 
   private async finish(room: Room) {
@@ -314,7 +314,7 @@ export class Studio {
     const line = await this.voiced(room, words);
     if (this.stale(room, turn)) return;
     room.line = line;
-    this.later(room, this.move(room, phase), line.lasts + 700 + extra, () => void then());
+    this.later(room, this.move(room, phase), line.lasts + 700 + extra, () => this.go(then()));
   }
   private async voiced(room: Room, words: string) {
     const { store, speak } = this.tools;
@@ -339,8 +339,10 @@ export class Studio {
     this.keep(room);
     return turn;
   }
+  /** One show going wrong must never take the others down with it. */
+  private go(work: unknown) { Promise.resolve(work).catch((error: unknown) => console.error(`A show stopped: ${error instanceof Error ? error.message : "unknown"}`)); }
   private stale(room: Room, turn: number) { return this.turns.get(room.code) !== turn; }
-  private later(room: Room, turn: number, wait: number, then: () => void) { setTimeout(() => { if (!this.stale(room, turn)) then(); }, wait * this.pace).unref(); }
+  private later(room: Room, turn: number, wait: number, then: () => void) { setTimeout(() => { if (!this.stale(room, turn)) try { then(); } catch (error) { this.go(Promise.reject(error)); } }, wait * this.pace).unref(); }
   private keep(room: Room) { this.tools.store.keepRoom(room); this.tools.changed(room); }
 }
 

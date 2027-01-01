@@ -1,4 +1,4 @@
-# Tough Cookie
+# Symbal ShowMastr
 
 **Your own game show, with your own terrible host.** Built for [Fly.io Hack-mas 2026](https://fly.io/hackmas/).
 

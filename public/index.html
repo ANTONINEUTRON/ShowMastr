@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tough Cookie: your own AI game show host</title>
+<title>Symbal ShowMastr: your own AI game show host</title>
 <meta name="description" content="Pick a game, invite a friend, play on camera. Chip Tinsel hosts, judges and knits. You keep the recording.">
 <meta name="theme-color" content="#0d0416">
 <meta name="referrer" content="no-referrer">
@@ -13,7 +13,7 @@
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<header><a class="logo" href="/">Tough Cookie</a></header>
+<header><a class="logo" href="/">Symbal ShowMastr</a></header>
 <div class="bulbs" aria-hidden="true"></div>
 
 <main>
@@ -37,12 +37,8 @@
               <label><input type="radio" name="game" value="closest"><b>Closest wins</b><span>Guess the number</span></label>
               <label><input type="radio" name="game" value="quiz"><b>Quick quiz</b><span>Right is good, fast is better</span></label>
             </fieldset>
-            <fieldset class="rounds">
-              <legend>Rounds</legend>
-              <label><input type="radio" name="rounds" value="1"><b>1</b></label>
-              <label><input type="radio" name="rounds" value="3" checked><b>3</b></label>
-              <label><input type="radio" name="rounds" value="5"><b>5</b></label>
-            </fieldset>
+            <label for="rounds">Rounds</label>
+            <select id="rounds" name="rounds"><option>1</option><option>2</option><option selected>3</option><option>4</option></select>
             <label for="theme">Theme, if you like</label>
             <input id="theme" maxlength="120" placeholder="Nineties music, Lagos traffic, our terrible cooking" autocomplete="off">
           </div>

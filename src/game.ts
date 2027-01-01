@@ -4,7 +4,7 @@ import { COAL } from "./knit.ts";
 export const GAMES = ["mix", "badly", "dare", "clues", "sell", "closest", "quiz"] as const;
 export type Game = (typeof GAMES)[number];
 export type Kind = Exclude<Game, "mix">;
-export const ROUNDS = [1, 3, 5];
+export const ROUNDS = [1, 2, 3, 4];
 export const SECONDS: Record<Kind, number> = { quiz: 15, badly: 35, dare: 30, clues: 40, sell: 30, closest: 20 };
 export const QUESTIONS = 3;
 /** Things to find in a clues round, and numbers in a closest round. */

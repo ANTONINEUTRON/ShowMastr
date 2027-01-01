@@ -191,7 +191,7 @@ function lobby() {
   if (friend) return [make("h2", { textContent: `${friend.name} is here!` }), make("p", { textContent: "Check you can see and hear each other. Keep this page open: it’s recording the show." }), make("div", { className: "row" }, button("Start the show", start))];
   const link = location.href;
   const share = button(navigator.share ? "Send the invite" : "Copy the invite", async () => {
-    try { if (navigator.share) await navigator.share({ title: "Tough Cookie", text: "I bet I can beat you.", url: link }); else { await navigator.clipboard.writeText(link); share.textContent = "Copied"; } } catch (error) { if (error.name !== "AbortError") complain("Select the link and copy it instead."); }
+    try { if (navigator.share) await navigator.share({ title: "Symbal ShowMastr", text: "I bet I can beat you.", url: link }); else { await navigator.clipboard.writeText(link); share.textContent = "Copied"; } } catch (error) { if (error.name !== "AbortError") complain("Select the link and copy it instead."); }
   });
   return [make("h2", { textContent: "Invite your friend" }), make("p", { textContent: "They don’t need an account. Only the first person with this link gets in." }), make("span", { className: "link", textContent: link }), make("div", { className: "row" }, share, button("Play against Chip instead", start, "quiet"))];
 }

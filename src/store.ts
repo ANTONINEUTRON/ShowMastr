@@ -2,39 +2,48 @@ import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { newContestant, type Contestant } from "./show.ts";
+import type { Room, Seat } from "./studio.ts";
 
-/** Everything Chip remembers, in one file on the Sprite's own disk, which is still there after it sleeps. */
+/** Every show and everything Chip remembers, in one file on the Sprite's own disk, which is still there after it sleeps. */
 export class Store {
   private readonly db: DatabaseSync;
   constructor(path: string) {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path);
     this.db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000;
-      CREATE TABLE IF NOT EXISTS contestants (id TEXT PRIMARY KEY, state TEXT NOT NULL, seen INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS seats (id TEXT PRIMARY KEY, state TEXT NOT NULL, seen INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, state TEXT NOT NULL, changed INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS lines (hash TEXT PRIMARY KEY, owner TEXT NOT NULL, words TEXT NOT NULL, audio BLOB);
       CREATE INDEX IF NOT EXISTS lines_owner ON lines (owner);
       CREATE TABLE IF NOT EXISTS used (what TEXT NOT NULL, day TEXT NOT NULL, times INTEGER NOT NULL, PRIMARY KEY (what, day));`);
   }
 
-  get(id: string): Contestant {
-    const row = this.db.prepare("SELECT state FROM contestants WHERE id = ?").get(id) as { state: string } | undefined;
-    return row ? (JSON.parse(row.state) as Contestant) : newContestant();
+  seat(id: string): Seat {
+    const row = this.db.prepare("SELECT state FROM seats WHERE id = ?").get(id) as { state: string } | undefined;
+    return row ? (JSON.parse(row.state) as Seat) : { past: [], used: [], greeting: null };
   }
-  put(id: string, who: Contestant, now = Date.now()) {
-    this.db.prepare("INSERT INTO contestants (id, state, seen) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET state = excluded.state, seen = excluded.seen").run(id, JSON.stringify(who), now);
+  keepSeat(id: string, seat: Seat, now = Date.now()) {
+    this.db.prepare("INSERT INTO seats (id, state, seen) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET state = excluded.state, seen = excluded.seen").run(id, JSON.stringify(seat), now);
   }
   /** Changes what's remembered without counting it as a visit. */
-  amend(id: string, who: Contestant) { this.db.prepare("UPDATE contestants SET state = ? WHERE id = ?").run(JSON.stringify(who), id); }
-  remove(id: string) {
-    this.db.prepare("DELETE FROM lines WHERE owner = ?").run(id);
-    this.db.prepare("DELETE FROM contestants WHERE id = ?").run(id);
+  amendSeat(id: string, seat: Seat) { this.db.prepare("UPDATE seats SET state = ? WHERE id = ?").run(JSON.stringify(seat), id); }
+  seenSince(when: number) { return (this.db.prepare("SELECT id FROM seats WHERE seen >= ?").all(when) as { id: string }[]).map(({ id }) => id); }
+  forgetSeat(id: string) { this.db.prepare("DELETE FROM seats WHERE id = ?").run(id); }
+
+  room(code: string): Room | null {
+    const row = this.db.prepare("SELECT state FROM rooms WHERE code = ?").get(code) as { state: string } | undefined;
+    return row ? (JSON.parse(row.state) as Room) : null;
   }
-  removeUnseenSince(when: number) {
-    this.db.prepare("DELETE FROM lines WHERE owner IN (SELECT id FROM contestants WHERE seen < ?)").run(when);
-    return Number(this.db.prepare("DELETE FROM contestants WHERE seen < ?").run(when).changes);
+  keepRoom(room: Room, now = Date.now()) {
+    this.db.prepare("INSERT INTO rooms (code, state, changed) VALUES (?, ?, ?) ON CONFLICT (code) DO UPDATE SET state = excluded.state, changed = excluded.changed").run(room.code, JSON.stringify(room), now);
   }
-  seenSince(when: number) { return (this.db.prepare("SELECT id FROM contestants WHERE seen >= ?").all(when) as { id: string }[]).map(({ id }) => id); }
+  /** Shows go after a day, and people who haven't been back after 30. */
+  tidy(now: number, day = 86_400_000) {
+    this.db.prepare("DELETE FROM lines WHERE owner NOT IN (SELECT code FROM rooms WHERE changed >= ?)").run(now - day);
+    this.db.prepare("DELETE FROM rooms WHERE changed < ?").run(now - day);
+    this.db.prepare("DELETE FROM seats WHERE seen < ?").run(now - 30 * day);
+    this.db.prepare("DELETE FROM used WHERE day < ?").run(new Date(now).toISOString().slice(0, 10));
+  }
 
   /** Only lines Chip really said can be spoken, so nobody can use this as a free voice. */
   addLine(owner: string, words: string): string {
@@ -51,6 +60,5 @@ export class Store {
     const { times } = this.db.prepare("INSERT INTO used (what, day, times) VALUES (?, ?, 1) ON CONFLICT (what, day) DO UPDATE SET times = times + 1 RETURNING times").get(what, day) as { times: number };
     return times <= limit;
   }
-  forgetUses(now = Date.now()) { this.db.prepare("DELETE FROM used WHERE day < ?").run(new Date(now).toISOString().slice(0, 10)); }
   shut() { this.db.close(); }
 }

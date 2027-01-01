@@ -1,8 +1,8 @@
 {
-  "name": "sleigh-my-day",
+  "name": "ugly-sweater-show",
   "version": "1.0.0",
   "private": true,
-  "description": "A personal agent on a Fly.io Sprite that turns your to-do list into a tacky game show and knits you a sweater out of it.",
+  "description": "Chip Tinsel, a personal game show host who lives on a Fly.io Sprite. Invite a friend, play on camera, keep the recording and the sweater.",
   "type": "module",
   "engines": { "node": ">=22.18.0" },
   "scripts": {

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 300 400"><defs><pattern id="sequins" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#7a0fa0"/><circle cx="3" cy="3" r="2.6" fill="#c04be8"/><circle cx="9" cy="9" r="2.6" fill="#ff8c00"/><circle cx="9" cy="3" r="1.6" fill="#f7c8ff"/><circle cx="3" cy="9" r="1.6" fill="#4b0565"/></pattern></defs>
+      <path d="M95 300 80 385q-2 12 12 12h34q10 0 11-11l8-62h10l8 62q1 11 11 11h34q14 0 12-12l-15-85z" fill="#b8642a" stroke="#6b3410" stroke-width="5"/>
+      <path d="M88 380q12-9 22 0t22 0M168 380q12-9 22 0t22 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+      <path class="arm" d="M218 218q42-12 54-62 5-20-13-23-15-2-19 14-7 27-33 32z" fill="url(#sequins)" stroke="#4b0565" stroke-width="5"/>
+      <circle class="arm" cx="259" cy="131" r="20" fill="#b8642a" stroke="#6b3410" stroke-width="5"/>
+      <path d="M92 186q58-20 116 0l22 34-12 98q-68 20-136 0l-12-98z" fill="url(#sequins)" stroke="#4b0565" stroke-width="5"/>
+      <path d="M124 184h52l-26 92z" fill="#fff"/><path d="m124 182-22 22 26 20-8 14 30 44-22-98zM176 182l22 22-26 20 8 14-30 44 22-98z" fill="#ffc93c" stroke="#a85600" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="150" cy="292" r="6" fill="#ffc93c"/><circle cx="150" cy="310" r="6" fill="#ffc93c"/>
+      <path d="M82 218q-44 14-38 62 3 18 20 22l42 2-2-34-24-4q-2-16 16-20z" fill="url(#sequins)" stroke="#4b0565" stroke-width="5"/>
+      <g class="mic"><path d="m114 292 14-60 14 4-14 60z" fill="#2a2230"/><circle cx="137" cy="222" r="17" fill="#c9c4d0" stroke="#6d6677" stroke-width="4"/><path d="M125 214h24M123 224h28M137 206v33" stroke="#6d6677" stroke-width="2"/></g>
+      <circle cx="112" cy="288" r="19" fill="#b8642a" stroke="#6b3410" stroke-width="5"/>
+      <circle cx="150" cy="104" r="76" fill="#c8712f" stroke="#6b3410" stroke-width="5"/>
+      <circle cx="100" cy="122" r="12" fill="#ff7f8e" opacity=".7"/><circle cx="200" cy="122" r="12" fill="#ff7f8e" opacity=".7"/>
+      <g class="eyes"><ellipse cx="124" cy="94" rx="13" ry="16" fill="#fff"/><ellipse cx="176" cy="94" rx="13" ry="16" fill="#fff"/><circle cx="127" cy="97" r="7" fill="#2a1206"/><circle cx="179" cy="97" r="7" fill="#2a1206"/><circle cx="129" cy="94" r="2.5" fill="#fff"/><circle cx="181" cy="94" r="2.5" fill="#fff"/></g>
+      <path d="M106 72q16-13 32-3M194 66q-16-9-30 4" fill="none" stroke="#3b1a08" stroke-width="7" stroke-linecap="round"/>
+      <g class="mouth"><path d="M116 120q34 10 68 0-3 34-34 34t-34-34z" fill="#5d0f18"/><path d="M119 122q31 9 62 0l-3 12q-28 7-56 0z" fill="#fff"/></g>
+      <path d="M74 84q-14-54 40-64 22-22 58-10 50 2 56 48 2 14-4 28-10-26-34-26-34 6-60-10-34 6-56 34z" fill="#f2a900" stroke="#a85600" stroke-width="5" stroke-linejoin="round"/><path d="M98 50q22-20 46-18M150 28q34-6 56 20" fill="none" stroke="#ffd96b" stroke-width="5" stroke-linecap="round"/>
+      <path d="m150 186-34-15v32zM150 186l34-15v32z" fill="#0fa958" stroke="#065c2e" stroke-width="4" stroke-linejoin="round"/><circle cx="150" cy="186" r="9" fill="#e0182d"/>
+    </svg>

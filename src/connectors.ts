@@ -8,6 +8,8 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const WRITER = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
 const VOICE = process.env.DEEPGRAM_VOICE ?? "aura-2-atlas-en";
+/** Fixed, so the length of a line can be worked out from its size. */
+export const BIT_RATE = 48_000;
 const BUSY = [429, 500, 502, 503, 504];
 
 type Service = "gemini" | "deepgram";
@@ -44,10 +46,11 @@ async function call(service: Service, path: string, init: { type: string; body: 
   return response;
 }
 
-export async function write(system: string, input: unknown, schema: object, limit = 25_000): Promise<unknown> {
+/** `pictures` are JPEGs, in base64. */
+export async function write(system: string, input: unknown, schema: object, limit = 25_000, pictures: string[] = []): Promise<unknown> {
   const body = {
     systemInstruction: { parts: [{ text: system }] },
-    contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }] }],
+    contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }, ...pictures.map((data) => ({ inlineData: { mimeType: "image/jpeg", data } }))] }],
     generationConfig: { responseMimeType: "application/json", responseJsonSchema: schema, maxOutputTokens: 8000, temperature: 1 },
   };
   const response = await call("gemini", `/v1beta/models/${WRITER}:generateContent`, { type: "application/json", body: JSON.stringify(body), limit });
@@ -56,7 +59,7 @@ export async function write(system: string, input: unknown, schema: object, limi
 }
 
 export async function speak(text: string): Promise<Uint8Array> {
-  const response = await call("deepgram", `/v1/speak?model=${VOICE}`, { type: "application/json", body: JSON.stringify({ text }), limit: 15_000 });
+  const response = await call("deepgram", `/v1/speak?model=${VOICE}&encoding=mp3&bit_rate=${BIT_RATE}`, { type: "application/json", body: JSON.stringify({ text }), limit: 15_000 });
   return new Uint8Array(await response.arrayBuffer());
 }
 

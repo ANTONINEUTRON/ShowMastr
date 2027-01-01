@@ -33,6 +33,11 @@ function stitch(pen, x, y, wide, high, colour) {
   const left = x * wide;
   const top = y * high;
   const shade = ((x * 7 + y * 13) % 5) * 0.025;
+  // Solid behind the stitches, so nothing shows through when somebody wears it.
+  pen.fillStyle = colour;
+  pen.fillRect(left, top, wide + 0.5, high + 0.5);
+  pen.fillStyle = "rgb(0 0 0 / 0.45)";
+  pen.fillRect(left, top, wide + 0.5, high + 0.5);
   for (const side of [0, 1]) {
     pen.beginPath();
     const a = left + (side ? wide - 0.4 : 0.4);
@@ -82,37 +87,6 @@ export function draw(canvas, patches, { newest = -1, until = SIZE * SIZE } = {})
     }
     stitch(pen, x, y + 0.4, wide, high, colour);
   }
-}
-
-/** Knits the newest patch in, bottom row first. */
-export function knit(canvas, patches, newest) {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return draw(canvas, patches);
-  const began = performance.now();
-  const frame = (now) => {
-    const until = Math.min(SIZE * SIZE, Math.floor((now - began) / 12));
-    draw(canvas, patches, { newest, until });
-    if (until < SIZE * SIZE) requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
-}
-
-export async function picture(canvas, title, below) {
-  await document.fonts.load("800 40px Unbounded");
-  const card = Object.assign(document.createElement("canvas"), { width: 1080, height: 1080 });
-  const pen = card.getContext("2d");
-  const sky = pen.createRadialGradient(540, 420, 60, 540, 540, 800);
-  sky.addColorStop(0, "#6a1fa8");
-  sky.addColorStop(1, "#0d0416");
-  pen.fillStyle = sky;
-  pen.fillRect(0, 0, 1080, 1080);
-  for (let i = 0; i < 27; i++) for (const [x, y] of [[20 + i * 40, 22], [20 + i * 40, 1058], [22, 20 + i * 40], [1058, 20 + i * 40]]) {
-    pen.beginPath(); pen.arc(x, y, 9, 0, 7); pen.fillStyle = TRIM[(i * 5) % 6]; pen.fill();
-  }
-  pen.drawImage(canvas, 100, 190, 880, 700);
-  pen.textAlign = "center";
-  pen.fillStyle = "#ffc93c"; pen.font = "800 62px Unbounded"; pen.fillText(title, 540, 140, 960);
-  pen.fillStyle = "#fbf7fc"; pen.font = "600 38px Onest"; pen.fillText(below, 540, 980, 960);
-  return new Promise((done) => card.toBlob(done, "image/png"));
 }
 
 export const COAL = ["............", "............", "....KKKK....", "..KKKWKKKK..", ".KKWKKKKKKK.", ".KKKKKKKKKK.", "KKKKKKKWKKKK", "KKKKKKKKKKKK", "KKWKKKKKKKKK", ".KKKKKKKKKK.", "..KKKKKKKK..", "............"];

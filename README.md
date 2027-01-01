@@ -1,34 +1,43 @@
-# Sleigh My Day
+# The Ugly Sweater Show
 
-**Your to-do list is a game show now.** Built for [Fly.io Hack-mas 2026](https://fly.io/hackmas/).
+**Your own game show, with your own terrible host.** Built for [Fly.io Hack-mas 2026](https://fly.io/hackmas/).
 
-Tell Chip Tinsel, a gingerbread man in a sequin jacket, what you have to do today. He turns it into a show where you're the only contestant:
+Chip Tinsel is a gingerbread man in a sequin jacket. He's also a personal agent who lives on a Fly.io Sprite. Pick a game, send a friend the link, and he does the rest: writes the show, gives the tasks out loud, listens, looks, judges, keeps score and knits.
 
-1. **Spill it.** Type or say your day, as messy as it is.
-2. **Get a head start.** Every round opens with work already done: the message drafted, or the first moves laid out. Then the clock starts.
-3. **Win knitwear.** Tell Chip what you did and he rules on it. Finished tasks are knitted into your sweater as a picture he designed for that task. Skipped ones become a lump of coal, and he remembers those.
+1. **Pick** a game, the number of rounds and, if you like, a theme.
+2. **Invite** a friend. No accounts. Nobody free? Play against Chip.
+3. **Play** on camera.
+4. **Keep the recording**, ready the moment the show ends.
 
-At the end you take home one sweater nobody should own.
+Win a round and Chip knits a picture for it into your sweater. Lose and it's a lump of coal. At the end the winner wears theirs, on camera, whether they like it or not.
 
-## Why it's an agent and not a joke with a text box
+## The games
 
-- It plans: a messy paragraph becomes ordered rounds with honest times.
-- It does work: drafts and first steps are written before you press play.
-- It remembers: dodged tasks come back in the next show.
-- It acts without you: every morning the Sprite wakes itself, and Chip reads who dodged what and writes how he'll greet them.
+| Game | What happens | What Chip does |
+|---|---|---|
+| **Explain it badly** | Say it terribly without the banned words, while your friend guesses | Writes the secret, listens to you, catches banned words, rules on it |
+| **Do it on camera** | Thirty seconds to do something silly | Looks at one photo from each camera and says who did it better |
+| **Quick quiz** | Three questions a round, and speed counts | Writes the questions to your theme and mocks the answers |
+
+## Why Chip is an agent
+
+- **He plans:** he writes a new show each time, to your theme, and is told what you've already played so he doesn't repeat it.
+- **He sees and hears:** he judges what you really said and really did.
+- **He remembers:** he knows who beat you last time and brings it up.
+- **He acts without you:** every morning the Sprite wakes itself, and Chip writes how he'll talk you into a rematch.
 
 ## How it uses Sprites
 
 | Piece | What it does here |
 |---|---|
-| **Connectors** | Google Gemini writes the show, the rulings and the knitting charts. Deepgram is Chip's voice and ears. The gateway adds the keys, so there are none in this code, on the disk or in the process. |
-| **Disk** | Shows, sweaters and grudges are in one SQLite file that's still there after a sleep. |
-| **Service** | The web server, which starts again each time the Sprite wakes. |
+| **Connectors** | Google Gemini writes, looks and judges, and draws the knitting charts. Deepgram is Chip's voice and ears. The gateway adds the keys, so there are none in this code, on the disk or in the process. |
+| **Disk** | Shows and grudges are in one SQLite file that's still there after a sleep. A show picks up where it was after a restart. |
+| **Service** | The web server. An open show keeps the Sprite awake, and an empty studio lets it sleep. |
 | **Automation** | `npm run morning`, once a day. |
 
-No packages to install: only Node, its built-in SQLite and a canvas that draws one stitch at a time.
+There are no packages to install: only Node, its built-in SQLite, and what browsers can already do. Players' video goes straight from one browser to the other, and the recording is made in the browser, so the Sprite never handles video.
 
-If an AI service is down or the daily limit is reached, an understudy runs the show with ready-made lines, so it never stops halfway.
+If an AI service is down or the daily limit is reached, an understudy runs the show from ready-made cards. It never stops halfway.
 
 ## Run it
 
@@ -39,7 +48,7 @@ npm test
 npm start   # http://localhost:8080
 ```
 
-Away from a Sprite there are no connectors, so you get the understudy and your browser's own voice.
+Away from a Sprite there are no connectors, so you get the understudy and your browser's own voice. To try two players on one computer, use two different browsers.
 
 ### On a Sprite
 
@@ -54,7 +63,15 @@ fly sprites config update SPRITE --url-auth public
 
 ## Privacy
 
-No accounts. A random cookie is your seat in the studio. Your list goes to Google and Deepgram to write and voice the show. Everything is erased after 30 days away, or at once with **erase everything**. Lists are never written to the logs.
+- For adults, and everybody agrees to be filmed before they walk in.
+- The recording never leaves the players' devices.
+- Explanations go to Deepgram as sound and to Gemini as words. Each camera challenge sends Gemini one photo from each player. The sound and the photos are never written to the disk.
+- No accounts. A random cookie is your seat. The morning job erases shows after a day, and what Chip remembers after 30 days away. **Make him forget me** does it at once.
+
+## Good to know
+
+- Some mobile networks won't let two browsers connect directly. The show goes on without the other player's video.
+- Without a camera or microphone you can type instead.
 
 ## Credits
 

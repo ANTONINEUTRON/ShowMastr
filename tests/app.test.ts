@@ -4,49 +4,86 @@ import { after, before, test } from "node:test";
 import { LIMITS, makeApp } from "../src/app.ts";
 import { Host } from "../src/host.ts";
 import { Store } from "../src/store.ts";
+import { type viewFor } from "../src/studio.ts";
 
+type View = ReturnType<typeof viewFor>;
 const store = new Store(":memory:");
-let spoken = 0;
-const app = makeApp(store, new Host(() => Promise.reject(new Error("off"))), { speak: async () => { spoken++; return new Uint8Array([1, 2, 3]); }, listen: async () => "wash the car" });
+const app = makeApp({ store, pace: 0.02, host: new Host(() => Promise.reject(new Error("off"))), voice: { speak: async () => new Uint8Array(6000), listen: async () => "you leave it on the bus" } });
 let at = "";
 before(async () => { await new Promise<void>((done) => app.listen(0, "127.0.0.1", done)); at = `http://127.0.0.1:${(app.address() as AddressInfo).port}`; });
 after(() => { app.close(); app.closeAllConnections(); store.shut(); });
 
 function person() {
   let cookie = "";
-  return async (path: string, body?: unknown, headers: Record<string, string> = {}) => {
-    const response = await fetch(at + path, { method: body === undefined ? "GET" : "POST", headers: { ...(cookie && { cookie }), ...(body !== undefined && { "content-type": "application/json" }), ...headers }, ...(body !== undefined && { body: body instanceof Uint8Array ? body as Uint8Array<ArrayBuffer> : JSON.stringify(body) }) });
+  const views: View[] = [];
+  const signals: unknown[] = [];
+  let line = new AbortController();
+  const go = async (path: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const raw = body instanceof Uint8Array;
+    const response = await fetch(at + path, { method: body === undefined ? "GET" : "POST", headers: { ...(cookie && { cookie }), ...(body !== undefined && { "content-type": "application/json" }), ...headers }, ...(body !== undefined && { body: raw ? body as Uint8Array<ArrayBuffer> : JSON.stringify(body) }) });
     cookie = response.headers.get("set-cookie")?.split(";")[0] ?? cookie;
-    return { status: response.status, headers: response.headers, body: response.headers.get("content-type")?.includes("json") ? await response.json() as any : new Uint8Array(await response.arrayBuffer()) };
+    return { status: response.status, headers: response.headers, body: response.headers.get("content-type")?.includes("json") ? await response.json() as any : (await response.arrayBuffer()).byteLength };
   };
+  const watch = async (code: string, on: (view: View) => void = () => {}) => {
+    line = new AbortController();
+    const response = await fetch(`${at}/api/live/${code}`, { headers: { cookie }, signal: line.signal });
+    if (!response.ok) return response.status;
+    void (async () => { let rest = ""; for await (const part of response.body!.pipeThrough(new TextDecoderStream())) { rest += part; const all = rest.split("\n\n"); rest = all.pop()!; for (const one of all) { const [what, data] = one.split("\n"); if (!data) continue; const body = JSON.parse(data.slice(6)); if (what === "event: show") { views.push(body); on(body); } else signals.push(body); } } })().catch(() => {});
+    return 200;
+  };
+  const until = async (right: (view: View) => boolean, limit = 8000) => { const began = Date.now(); while (!views.some(right)) { if (Date.now() - began > limit) assert.fail(`waited too long, last was ${views.at(-1)?.phase}`); await new Promise((done) => setTimeout(done, 10)); } return views.find(right)!; };
+  return { go, watch, until, views, signals, leave: () => line.abort() };
 }
+const about = { name: "Ada", game: "mix", rounds: 3, theme: "", agreed: true };
+async function studio(more = {}) { const [ada, tobi] = [person(), person()]; const { body: { code } } = await ada.go("/api/open", { ...about, ...more }); await tobi.go(`/api/join/${code}`, { name: "Tobi", agreed: true }); return { ada, tobi, code: code as string }; }
 
-test("a whole show, start to sweater", async () => {
-  const go = person();
-  let { body } = await go("/api/start", { list: "wash up, nap", day: "2027-01-01" });
-  const [first, second] = body.show.rounds; assert.equal(first.task, "wash up");
-  await go("/api/play", { round: first.id });
-  assert.equal((await go("/api/done", { round: first.id, proof: " " })).status, 400);
-  ({ body } = await go("/api/done", { round: first.id, proof: "all clean" })); assert.equal(body.show.rounds[0].status, "done"); assert.equal(body.show.finale, null);
-  ({ body } = await go("/api/skip", { round: second.id })); assert.ok(body.show.over); assert.ok(body.show.finale.words); assert.deepEqual(body.dodged, ["nap"]);
-  ({ body } = await go("/api/leave", {})); assert.equal(body.show, null); assert.deepEqual(body.dodged, []);
+test("two friends play a whole show, and secrets stay secret until they're out", async () => {
+  const { ada, tobi, code } = await studio();
+  /** Plays whatever is on screen. Tobi always knows the answer because he peeks at the database. */
+  const play = (who: ReturnType<typeof person>, knows: boolean) => { const did = new Set<string>(); return (view: View) => {
+    const { step, me, phase } = view; if (!step || phase !== "act" || did.has(step.id)) return; did.add(step.id); const real = store.room(code)!.steps[Number(step.id)]!;
+    if (step.kind === "quiz") void who.go(`/api/pick/${code}`, { option: knows ? real.question!.correct : (real.question!.correct + 1) % 4 });
+    else if (step.kind === "dare") void who.go(`/api/photo/${code}`, new Uint8Array([0xff, 0xd8, 1]), { "content-type": "image/jpeg" });
+    else if (step.by === me) void who.go(`/api/hear/${code}`, new Uint8Array(9), { "content-type": "audio/webm" });
+    else void who.go(`/api/guess/${code}`, { words: knows ? real.secret!.thing : "a haunted sock" });
+  }; };
+  await ada.watch(code, play(ada, false)); await tobi.watch(code, play(tobi, true));
+  assert.equal((await tobi.go(`/api/start/${code}`, {})).status, 403);
+  await ada.go(`/api/start/${code}`, {}); const end = await ada.until(({ phase }) => phase === "over"); await tobi.until(({ phase }) => phase === "over");
+  assert.deepEqual(end.winners, [1]); assert.ok(end.players[1]!.points > end.players[0]!.points); for (const { patches } of end.players) assert.ok(patches.every(Boolean));
+  for (const who of [ada, tobi]) for (const { step, phase, me } of who.views) if (step && phase !== "reveal") { assert.equal(step.question?.correct ?? null, null); if (step.by !== me) assert.equal(step.secret, null); }
+  assert.ok(ada.views.some(({ step, phase }) => phase === "act" && step?.secret)); assert.ok(ada.views.filter(({ line }) => line).every(({ line }) => line!.sound));
+  const { body } = await ada.go("/api/me"); assert.equal(body.past[0].with, "Tobi"); assert.equal(body.past[0].won, false); await ada.go("/api/forget", {}); assert.equal((await ada.go("/api/me")).body.past.length, 0);
+  ada.leave(); tobi.leave();
 });
-test("nobody can see, hear or play somebody else's show", async () => {
-  const [mine, theirs] = [person(), person()]; const { body } = await mine("/api/start", { list: "wash up" }); const { sound } = body.show.opening;
-  assert.equal((await theirs("/api/show")).body.show, null); assert.equal((await theirs(`/api/say/${sound}`)).status, 404); assert.equal((await theirs("/api/play", { round: body.show.rounds[0].id })).status, 404);
-  const before = spoken; assert.deepEqual([...(await mine(`/api/say/${sound}`)).body], [1, 2, 3]); await mine(`/api/say/${sound}`); assert.equal(spoken, before + 1);
+test("somebody alone can play Chip, and doing nothing still reaches the end", async () => {
+  const ada = person(); const { body: { code } } = await ada.go("/api/open", { ...about, rounds: 3 }); await ada.watch(code);
+  assert.equal((await ada.go(`/api/start/${code}`, {})).status, 409); assert.equal((await ada.go(`/api/start/${code}`, { alone: true })).status, 200);
+  const end = await ada.until(({ phase }) => phase === "over"); assert.equal(end.players[1]!.name, "Chip"); assert.equal(end.players[0]!.points, 0);
+  assert.equal((await ada.go(`/api/start/${code}`, {})).status, 200); await ada.until(({ phase }) => phase === "writing"); ada.leave();
+});
+test("a show waits when everybody has gone, and goes on when they're back", async () => {
+  const ada = person(); const { body: { code } } = await ada.go("/api/open", { ...about, game: "dare", rounds: 1 }); await ada.watch(code); await ada.go(`/api/start/${code}`, { alone: true });
+  await ada.until(({ phase }) => phase === "opening"); ada.leave(); await new Promise((done) => setTimeout(done, 400)); assert.equal(store.room(code)!.phase, "opening");
+  await ada.watch(code); await ada.until(({ phase }) => phase === "over"); ada.leave();
+});
+test("nobody outside a show can see, hear or play it", async () => {
+  const { ada, tobi, code } = await studio(); const stranger = person(); await stranger.go("/api/me");
+  assert.equal((await stranger.go(`/api/join/${code}`, { name: "Eve", agreed: true })).status, 409); assert.equal(await stranger.watch(code), 403);
+  await ada.watch(code); await tobi.watch(code); await ada.go(`/api/start/${code}`, {}); const { line } = await ada.until(({ phase }) => phase === "opening");
+  assert.equal((await ada.go(`/api/sound/${code}/${line!.sound}`)).body, 6000); assert.equal((await stranger.go(`/api/sound/${code}/${line!.sound}`)).status, 403);
+  for (const [what, body] of [["start", {}], ["pick", { option: 1 }], ["guess", { words: "x" }], ["say", {}], ["tell", { words: "x" }], ["signal", {}]] as const) assert.ok((await stranger.go(`/api/${what}/${code}`, body)).status >= 403, what);
+  await ada.go(`/api/signal/${code}`, { hi: 1 }); await new Promise((done) => setTimeout(done, 50)); assert.ok(tobi.signals.some((one: any) => one.hi === 1)); assert.ok(!ada.signals.some((one: any) => one.hi === 1)); ada.leave(); tobi.leave();
 });
 test("bad requests are turned away", async () => {
-  const go = person(); await go("/api/show");
-  assert.equal((await go("/api/start", {})).status, 400); assert.equal((await go("/api/start", { list: "x".repeat(1501) })).status, 400);
-  assert.equal((await go("/api/start", { list: "nap" }, { "sec-fetch-site": "cross-site" })).status, 403); assert.equal((await go("/api/start", { list: "nap" }, { "content-type": "text/plain" })).status, 415);
-  for (const path of ["/api/constructor", "/api/nope"]) assert.equal((await go(path, {})).status, 404);
-  for (const path of ["/..%2fpackage.json", "/%2e%2e/src/app.ts", "/data/chip.db", "/%"]) assert.equal((await go(path)).status, 404, path);
-  assert.equal((await go("/api/listen", new Uint8Array(9), { "content-type": "text/html" })).status, 415); assert.equal((await go("/api/listen", new Uint8Array(2_000_001), { "content-type": "audio/webm" })).status, 413);
-  assert.equal((await go("/api/listen", new Uint8Array(9), { "content-type": "audio/webm;codecs=opus" })).body.heard, "wash the car");
+  const { go } = person(); await go("/api/me"); const { body: { code } } = await go("/api/open", about);
+  for (const bad of [{ agreed: false }, { name: " " }, { name: "x".repeat(21) }, { game: "chess" }, { rounds: 99 }]) assert.equal((await go("/api/open", { ...about, ...bad })).status, 400, JSON.stringify(bad));
+  assert.equal((await go("/api/open", about, { "sec-fetch-site": "cross-site" })).status, 403); assert.equal((await go("/api/open", about, { "content-type": "text/plain" })).status, 415);
+  for (const path of [`/api/constructor/${code}`, `/api/nope/${code}`, "/api/start/nowhere"]) assert.equal((await go(path, {})).status, 404, path);
+  for (const path of ["/..%2fpackage.json", "/%2e%2e/src/app.ts", "/data/chip.db", "/%", "/api/live/nowhere"]) assert.equal((await go(path)).status, 404, path);
+  assert.equal((await go(`/api/photo/${code}`, new Uint8Array(9), { "content-type": "image/jpeg" })).status, 415); assert.equal((await go(`/api/photo/${code}`, new Uint8Array(300_001), { "content-type": "image/jpeg" })).status, 413); assert.equal((await go(`/api/hear/${code}`, new Uint8Array(9), { "content-type": "text/html" })).status, 415);
 });
-test("the page is served with its safety headers", async () => { const { status, headers } = await person()("/"); assert.equal(status, 200); assert.match(headers.get("content-security-policy")!, /default-src 'self'/); });
-test("one person gets only so many shows a day", async () => {
-  const go = person(); for (let i = 0; i < LIMITS.shows; i++) assert.equal((await go("/api/start", { list: "nap" })).status, 200);
-  assert.equal((await go("/api/start", { list: "nap" })).status, 429);
+test("the page has its safety headers, and one person gets only so many shows a day", async () => {
+  const { go } = person(); const { status, headers } = await go("/"); assert.equal(status, 200); assert.match(headers.get("content-security-policy")!, /default-src 'self'/);
+  const { body: { code } } = await go("/api/open", about); for (let i = 0; i < LIMITS.shows; i++) assert.notEqual((await go(`/api/start/${code}`, { alone: true })).status, 429); assert.equal((await go(`/api/start/${code}`, { alone: true })).status, 429);
 });

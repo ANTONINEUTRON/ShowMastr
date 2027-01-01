@@ -1,227 +1,223 @@
-import { COAL, draw, knit, picture, SAMPLE } from "./sweater.js";
+import { Call } from "./call.js";
+import { ear, Sound, Tape } from "./sound.js";
+import { draw, SAMPLE } from "./sweater.js";
+import { Television } from "./tv.js";
 
 const $ = (id) => document.getElementById(id);
-const EXAMPLE = "Reply to my landlord about the leaking kitchen tap, do the dishes, book a haircut, write the intro for Monday's presentation, call grandma";
-const LONGEST_TALK = 60_000;
+const CODE = /^#([\w-]{12})$/.exec(location.hash)?.[1];
+const PHOTO = 640;
+const names = { mix: "a bit of everything", badly: "Explain it badly", dare: "Do it on camera", quiz: "Quick quiz" };
 
-let seat = { show: null, dodged: [], wardrobe: [], coldOpen: null };
-/** How far this device's clock is from the server's. */
-let drift = 0;
-/** The round whose result is on screen, until they go on. */
-let result = null;
-let ticking = 0;
+let code = CODE ?? null;
+let view = null;
+let camera = null;
+let tv = null;
+let sound = null;
+let call = null;
+let tape = null;
+let recording = null;
+let spoken = "";
+/** Stops listening and hands over what was said. Only while this player is explaining. */
+let listening = null;
+let sentPhoto = "";
 
-/* ---- Talking to the server ---- */
-async function api(what, body) {
-  const response = await fetch(`/api/${what}`, body && { method: "POST", headers: { "content-type": body instanceof Blob ? body.type : "application/json" }, body: body instanceof Blob ? body : JSON.stringify(body) })
-    .catch(() => { throw new Error("The line went dead. Check your connection and try again."); });
+/* ---- Small helpers ---- */
+async function api(what, body, type) {
+  const raw = body instanceof Blob;
+  const response = await fetch(`/api/${what}`, body && { method: "POST", headers: { "content-type": type ?? (raw ? body.type : "application/json") }, body: raw ? body : JSON.stringify(body) }).catch(() => { throw new Error("The line went dead. Check your connection and try again."); });
   const answer = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(answer.error ?? "The set fell down. Please try again.");
   return answer;
 }
-async function act(what, body, button, waiting) {
-  const label = button?.textContent;
-  if (button) { button.disabled = true; if (waiting) button.textContent = waiting; }
-  $("problem").hidden = true;
-  try {
-    seat = await api(what, body);
-    drift = seat.now - Date.now();
-    return true;
-  } catch (error) { complain(error.message); return false; } finally { if (button) { button.disabled = false; button.textContent = label; } }
-}
+const act = (what, body = {}) => api(`${what}/${code}`, body).then(() => true, (error) => { complain(error.message); return false; });
 let quiet = 0;
-function complain(words) {
-  $("problem").textContent = words;
-  $("problem").hidden = false;
-  clearTimeout(quiet);
-  quiet = setTimeout(() => { $("problem").hidden = true; }, 7000);
-}
-
-/* ---- Chip's voice ---- */
-let voiced = localStorage.getItem("voice") !== "off";
-const player = new Audio();
-let turn = 0;
-/** Says lines one after another. A newer call cuts the older one off. */
-async function say(...lines) {
-  const mine = ++turn;
-  hush();
-  for (const line of lines.filter(Boolean)) {
-    if (mine !== turn) return;
-    $("bubble").textContent = line.words;
-    if (voiced) { talking(true); await voice(line); if (mine === turn) talking(false); } else if (lines.length > 1) await new Promise((done) => setTimeout(done, 1200 + line.words.length * 45));
-  }
-}
-const talking = (on) => document.querySelectorAll(".host .chip").forEach((one) => one.classList.toggle("talking", on));
-function hush() { player.pause(); player.dispatchEvent(new Event("hushed")); globalThis.speechSynthesis?.cancel(); talking(false); }
-async function voice({ words, sound }) {
-  try {
-    player.src = `/api/say/${sound}`;
-    await player.play();
-    await new Promise((done) => { for (const end of ["ended", "error", "hushed"]) player.addEventListener(end, done, { once: true }); });
-  } catch (error) {
-    // Cut off or not allowed to play yet: stay quiet. No voice from the server: use the browser's own.
-    if (error.name !== "NotSupportedError" || !globalThis.speechSynthesis) return;
-    await new Promise((done) => {
-      const own = Object.assign(new SpeechSynthesisUtterance(words), { rate: 1.08, pitch: 1.15, lang: "en-US", onend: done, onerror: done });
-      speechSynthesis.speak(own);
-    });
-  }
-}
-
-/* ---- Small helpers ---- */
-function make(tag, about = {}, ...inside) {
-  const one = Object.assign(document.createElement(tag), about);
-  one.append(...inside.filter((part) => part !== null && part !== false));
-  return one;
-}
-const roundNow = () => seat.show?.rounds.find(({ status }) => status === "playing") ?? seat.show?.rounds.find(({ status }) => status === "waiting");
-const patches = () => seat.show.rounds.map(({ status, pattern }) => (status === "done" ? pattern : status === "skipped" ? COAL : null));
-const today = () => { const now = new Date(); return new Date(now - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10); };
-
-/* ---- What's on screen ---- */
-function render({ knitted } = {}) {
-  clearInterval(ticking);
-  $("home").hidden = seat.show !== null;
-  $("show").hidden = seat.show === null;
-  if (!seat.show) return home();
-  const { rounds, points } = seat.show;
-  $("points").textContent = points;
-  $("progress").textContent = `· ${rounds.filter(({ status }) => status === "done").length} of ${rounds.length} done`;
-  $("sweater").ariaLabel = `Your sweater so far: ${rounds.map(({ task, status }) => `${task}, ${status === "done" ? "knitted in" : status === "skipped" ? "a lump of coal" : "still to come"}`).join("; ")}`;
-  if (knitted === undefined) draw($("sweater"), patches()); else knit($("sweater"), patches(), knitted);
-  const shown = rounds.find(({ id }) => id === result);
-  $("card").replaceChildren(...(shown ? resultCard(shown) : seat.show.over ? finaleCard() : roundNow().status === "playing" ? playingCard(roundNow()) : doorCard(roundNow())));
-}
-
-function home() {
-  $("cold").hidden = !seat.coldOpen;
-  $("cold").textContent = seat.coldOpen?.words ?? "";
-  $("dodged").hidden = seat.dodged.length === 0;
-  $("dodged").replaceChildren(make("span", { textContent: "Chip remembers you dodged:" }), ...seat.dodged.map((task) => make("button", { type: "button", textContent: `+ ${task}`, onclick(event) { add(task); event.currentTarget.remove(); } })));
-  $("wardrobe").hidden = seat.wardrobe.length === 0;
-  $("wardrobe").querySelector(".rack").replaceChildren(...seat.wardrobe.map((old) => {
-    const canvas = make("canvas", { width: 352, height: 280 });
-    draw(canvas, old.patterns);
-    return make("figure", {}, canvas, make("figcaption", { textContent: `${new Date(`${old.day}T12:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${old.points} points` }));
-  }));
-}
-function add(task) { const box = $("list"); box.value = box.value.trim() ? `${box.value.trim()}, ${task}` : task; }
-
-const numbered = (round) => make("p", { className: "round", textContent: `Round ${seat.show.rounds.indexOf(round) + 1} of ${seat.show.rounds.length}` });
-
-function doorCard(round) {
-  const go = make("button", { className: "big", type: "button", textContent: "Play this round", async onclick() { if (await act("play", { round: round.id }, go)) { hush(); $("bubble").textContent = "Your head start is on the card. Go, go, go!"; render(); focusCard(); } } });
-  return [numbered(round), make("h1", { textContent: round.title }), make("p", { className: "task", textContent: round.task }), make("p", { className: "won", textContent: `${round.minutes} minutes on the clock. You’re playing for: ${round.prize}.` }), make("div", { className: "row" }, go, skipButton(round))];
-}
-function skipButton(round) {
-  const button = make("button", { className: "quiet", type: "button", textContent: "Skip it and take the coal", onclick: () => finish("skip", { round: round.id }, button) });
-  return button;
-}
-
-function playingCard(round) {
-  const clock = make("p", { className: "clock", role: "timer" });
-  const ends = round.startedAt + round.minutes * 60_000;
-  let warned = Date.now() + drift > ends;
-  const tick = () => {
-    const left = Math.ceil((ends - Date.now() - drift) / 1000);
-    const [minutes, seconds] = [Math.floor(Math.abs(left) / 60), Math.abs(left) % 60];
-    clock.textContent = `${left < 0 ? "+" : ""}${minutes}:${String(seconds).padStart(2, "0")}`;
-    clock.classList.toggle("late", left < 0);
-    if (left <= 0 && !warned) { warned = true; say(round.late); }
-  };
-  tick();
-  ticking = setInterval(tick, 500);
-  const copy = make("button", { className: "quiet", type: "button", textContent: "Copy", async onclick() { try { await navigator.clipboard.writeText(round.headStart.text); copy.textContent = "Copied"; } catch { complain("This browser won’t let Chip copy. Select the text instead."); } } });
-  const proof = make("input", { id: "proof", maxLength: 400, autocomplete: "off", required: true, placeholder: "Sent it. He’s coming Thursday." });
-  const done = make("button", { className: "big", textContent: "Done!" });
-  const form = make("form", { onsubmit(event) { event.preventDefault(); finish("done", { round: round.id, proof: proof.value }, done, "Chip is thinking…"); } },
-    make("label", { htmlFor: "proof", textContent: round.appealed ? "Try once more. What did you do?" : "Finished? Tell Chip what you did." }), proof, make("div", { className: "row" }, done, skipButton(round)));
-  return [numbered(round), make("h1", { textContent: round.title }), make("p", { className: "task", textContent: round.task }), clock, make("div", { className: "start" }, make("h2", { textContent: round.headStart.title }), make("pre", { textContent: round.headStart.text.replace(/^[-*] /gm, "• ") }), copy), form];
-}
-
-async function finish(what, body, button, waiting) {
-  if (!(await act(what, body, button, waiting))) return;
-  const place = seat.show.rounds.findIndex(({ id }) => id === body.round);
-  const round = seat.show.rounds[place];
-  if (round.status === "playing") { render(); say(round.verdict); return $("proof").focus(); }
-  result = round.id;
-  render({ knitted: place });
-  say(round.verdict);
-  focusCard();
-}
-
-function resultCard(round) {
-  const done = round.status === "done";
-  const next = make("button", { className: "big", type: "button", textContent: seat.show.over ? "See the finished sweater" : "Next round", onclick() { result = null; render(); say(seat.show.over ? seat.show.finale : roundNow().intro); focusCard(); } });
-  return [numbered(round), make("p", { className: "points", textContent: done ? `+${round.points}` : "Coal" }), make("p", { className: "task", textContent: round.task }), make("p", { className: "won", textContent: done ? `You’ve won: ${round.prize}. It’s being knitted into your sweater.` : "One lump, knitted in for ever. Chip will bring this up again." }), make("div", { className: "row" }, next)];
-}
-
-function finaleCard() {
-  const { rounds, points } = seat.show;
-  const done = rounds.filter(({ status }) => status === "done").length;
-  const take = make("button", { className: "big", type: "button", textContent: "Take the sweater home", async onclick() {
-    const file = new File([await picture($("sweater"), "I survived Sleigh My Day", `${done} of ${rounds.length} done. ${points} points. Zero taste.`)], "my-ugly-sweater.png", { type: "image/png" });
-    if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch(() => {});
-    const link = make("a", { href: URL.createObjectURL(file), download: file.name });
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-  } });
-  const again = make("button", { className: "quiet", type: "button", textContent: "Plan another show", onclick() { hush(); seat = { ...seat, show: null }; render(); scrollTo(0, 0); $("list").focus(); } });
-  return [make("p", { className: "round", textContent: "That’s our show" }), make("h1", { textContent: done ? "It’s hideous. It’s yours." : "It’s all coal. It’s yours." }), make("p", { className: "points", textContent: points }), make("p", { className: "task", textContent: `${done} of ${rounds.length} done` }), make("div", { className: "row" }, take, again)];
-}
-function focusCard() {
-  const heading = $("card").querySelector("h1, .points");
-  if (!heading) return;
-  heading.tabIndex = -1;
-  heading.focus({ preventScroll: true });
-  if ($("card").getBoundingClientRect().top < 0) $("show").scrollIntoView();
-}
+function complain(words) { $("problem").textContent = words; $("problem").hidden = false; clearTimeout(quiet); quiet = setTimeout(() => { $("problem").hidden = true; }, 7000); }
+function make(tag, about = {}, ...inside) { const one = Object.assign(document.createElement(tag), about); one.append(...inside.filter(Boolean)); return one; }
+const button = (textContent, onclick, className = "big") => make("button", { type: "button", textContent, onclick, className });
 
 /* ---- The front desk ---- */
-$("list-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (!(await act("start", { list: $("list").value, day: today() }, $("go"), "Chip is writing your show…"))) return;
-  $("list").value = "";
-  result = null;
-  render();
-  scrollTo(0, 0);
-  say(seat.show.opening, seat.show.rounds[0].intro);
-  focusCard();
-});
-$("example").addEventListener("click", () => { $("list").value = EXAMPLE; $("go").focus(); });
-$("leave").addEventListener("click", async () => { if (confirm("Erase your shows, your sweaters and everything Chip remembers about you?") && (await act("leave", {}, $("leave")))) { hush(); $("list").value = ""; render(); } });
-const showVoice = () => { $("sound").ariaPressed = String(voiced); $("sound").textContent = `Chip’s voice: ${voiced ? "on" : "off"}`; };
-$("sound").addEventListener("click", () => { voiced = !voiced; localStorage.setItem("voice", voiced ? "on" : "off"); showVoice(); if (!voiced) hush(); });
-
-let recorder = null;
-$("talk").hidden = !(navigator.mediaDevices?.getUserMedia && globalThis.MediaRecorder);
-$("talk").addEventListener("click", async () => {
-  if (recorder) return recorder.stop();
-  let microphone;
-  try { microphone = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return complain("Chip can’t reach your microphone. You can type it instead."); }
-  hush();
-  const parts = [];
-  recorder = new MediaRecorder(microphone, { audioBitsPerSecond: 32_000 });
-  const limit = setTimeout(() => recorder?.stop(), LONGEST_TALK);
-  recorder.ondataavailable = ({ data }) => parts.push(data);
-  recorder.onstop = async () => {
-    clearTimeout(limit);
-    const { mimeType } = recorder;
-    recorder = null;
-    microphone.getTracks().forEach((track) => track.stop());
-    $("talk").disabled = true;
-    $("talk").textContent = "Listening back…";
-    try { const { heard } = await api("listen", new Blob(parts, { type: mimeType || "audio/webm" })); if (heard) add(heard); else complain("Chip heard nothing. Try again, a bit louder."); } catch (error) { complain(error.message); }
-    $("talk").disabled = false;
-    $("talk").textContent = "Say it instead";
-  };
-  recorder.start();
-  $("talk").textContent = "Stop, that’s everything";
-});
-
-showVoice();
 draw($("sample"), SAMPLE);
-if (await fetch("/api/show").then((response) => response.json()).then((answer) => { seat = answer; drift = answer.now - Date.now(); return true; }).catch(() => false)) {
-  render();
-  if (seat.show) $("bubble").textContent = seat.show.over ? seat.show.finale.words : roundNow().status === "playing" ? "Clock’s still running, superstar." : roundNow().intro.words;
+try { $("name").value = localStorage.getItem("name") ?? ""; } catch { /* private window */ }
+if (CODE) {
+  try {
+    const show = await api(`look/${CODE}`);
+    $("choices").hidden = true;
+    $("headline").replaceChildren(show.mine ? "Back to " : `${show.by} wants to `, make("em", { textContent: show.mine ? "your show." : "beat you." }));
+    $("lead").textContent = `${names[show.game][0].toUpperCase()}${names[show.game].slice(1)}, ${show.rounds} ${show.rounds === 1 ? "round" : "rounds"}${show.theme ? `, all about ${show.theme}` : ""}. Chip Tinsel hosts and judges, on camera. The winner wears the sweater.`;
+    $("go").textContent = "Walk into the studio";
+    if (show.full && !show.mine) throw new Error("This studio is full. Start your own show!");
+  } catch (error) { complain(error.message); history.replaceState(null, "", "/"); code = null; $("choices").hidden = false; $("go").textContent = "Open the studio"; }
+} else {
+  const { greeting, past } = await api("me").catch(() => ({ past: [] }));
+  $("greeting").hidden = !greeting;
+  $("greeting").textContent = greeting ?? "";
+  $("past").hidden = past.length === 0;
+  $("past").querySelector("ul").replaceChildren(...past.slice(0, 5).map((one) => make("li", { textContent: `${one.won ? "You beat" : "You lost to"} ${one.with}, ${one.points[0]} to ${one.points[1]}` })));
+}
+$("forget").addEventListener("click", async () => { if (await api("forget", {}).catch((error) => complain(error.message))) { $("past").hidden = true; $("greeting").hidden = true; } });
+addEventListener("hashchange", () => location.reload());
+
+$("desk").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = new FormData($("desk"));
+  const about = { name: $("name").value, agreed: $("agreed").checked, game: form.get("game"), rounds: Number(form.get("rounds")), theme: $("theme").value };
+  $("go").disabled = true;
+  // Made here, during the click, or the browser won't let Chip talk.
+  sound ??= new Sound();
+  void sound.desk.resume();
+  try {
+    try { localStorage.setItem("name", about.name); } catch { /* private window */ }
+    if (code) await api(`join/${code}`, about); else ({ code } = await api("open", about));
+    history.replaceState(null, "", `#${code}`);
+    await enter();
+  } catch (error) { complain(error.message); }
+  $("go").disabled = false;
+});
+
+/* ---- The studio ---- */
+async function enter() {
+  camera ??= await getCamera();
+  $("mine").srcObject = camera;
+  sound.add(camera);
+  $("home").hidden = true;
+  $("studio").hidden = false;
+  const small = matchMedia("(max-width: 40rem)").matches;
+  if (small) Object.assign($("tv"), { width: 960, height: 540 });
+  await Promise.all([document.fonts.load("800 30px Unbounded"), document.fonts.load("650 30px Onest")]);
+  tv = new Television($("tv"), [null, null]);
+  tv.start();
+  scrollTo(0, 0);
+  const line = new EventSource(`/api/live/${code}`);
+  line.addEventListener("show", ({ data }) => onShow(JSON.parse(data)));
+  line.addEventListener("signal", ({ data }) => { const note = JSON.parse(data); if (!note.hello) call?.hear(note); else if (view?.me === 0) call?.hear(note); });
+  line.onerror = () => { if (line.readyState === EventSource.CLOSED) complain("You've lost the studio. Reload the page to walk back in."); };
+  addEventListener("beforeunload", (event) => { if (tape || (recording && !recording.saved)) event.preventDefault(); });
+}
+async function getCamera() {
+  const about = { audio: { echoCancellation: true, noiseSuppression: true }, video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" } };
+  for (const wanted of [about, { audio: about.audio }, { video: about.video }]) try { return await navigator.mediaDevices.getUserMedia(wanted); } catch (error) { console.warn("Camera or microphone:", error?.name); }
+  complain("Chip can't see or hear you, so you'll type instead. To change that, allow the camera for this page and reload.");
+  return null;
+}
+const canSee = () => camera?.getVideoTracks()[0]?.readyState === "live";
+const canHear = () => camera?.getAudioTracks()[0]?.readyState === "live";
+
+function onShow(next) {
+  const before = view;
+  view = next;
+  const { me, phase, players, line, step } = view;
+  tv.videos = [0, 1].map((i) => (i === me ? $("mine") : players[i]?.chip ? null : $("theirs")));
+  tv.show(view);
+  if (!call && players.length === 2 && !players[1].chip) call = new Call({ first: me === 0, stream: camera, send: (note) => act("signal", note), onStream(stream) { if ($("theirs").srcObject === stream) return; $("theirs").srcObject = stream; $("theirs").play().catch(() => {}); sound.add(stream); } });
+  if (phase === "writing" && before?.phase !== "writing") roll();
+  if (line && line.words !== spoken && ["opening", "intro", "reveal", "finale"].includes(phase)) {
+    spoken = line.words;
+    $("caption").textContent = line.words;
+    void sound.say(line.sound && `/api/sound/${code}/${line.sound}`, line.words, (on) => { tv.talking = on; });
+  }
+  if (phase === "over" && tape) void cut();
+  takePart(before);
+  // Keeps the box somebody is typing in, unless there's something new to do.
+  const key = `${phase} ${step?.id} ${step?.picked.map((one) => one !== null)} ${step?.shown} ${step?.heard} ${players.length} ${recording?.url}`;
+  if (key !== $("panel").dataset.key) { $("panel").dataset.key = key; $("panel").replaceChildren(...panel()); }
+}
+
+/** Both devices record, except a guest's phone, which has enough to do. */
+function roll() {
+  recording = null;
+  if (!globalThis.MediaRecorder || (view.me !== 0 && !matchMedia("(pointer: fine)").matches)) return;
+  try { tape = new Tape($("tv"), sound); } catch (error) { console.warn("Recording:", error); }
+}
+async function cut() {
+  const done = tape;
+  tape = null;
+  const file = await done.stop();
+  recording = { file, url: URL.createObjectURL(file), saved: false };
+  onShow({ ...view, now: Date.now() + tv.drift });
+}
+
+/** What this player's microphone and camera do on their own as the show moves on. */
+function takePart(before) {
+  const { phase, step, me } = view;
+  const mine = step?.kind === "badly" && step.by === me;
+  if (phase === "act" && mine && !listening && !step.heard && canHear()) listening = { step: step.id, stop: ear(camera) };
+  if (listening && (phase !== "act" || step.id !== listening.step)) void heard();
+  if (step?.kind === "dare" && phase === "judging" && before?.phase === "act" && !step.shown[me]) void photo();
+}
+async function heard() {
+  const { stop } = listening ?? {};
+  listening = null;
+  if (!stop) return;
+  const words = await stop();
+  await api(`hear/${code}`, words).catch((error) => console.warn("Listening:", error.message));
+}
+async function photo() {
+  if (!canSee() || sentPhoto === view.step.id + spoken) return;
+  sentPhoto = view.step.id + spoken;
+  const video = $("mine");
+  const scale = Math.min(1, PHOTO / video.videoWidth);
+  const still = make("canvas", { width: Math.round(video.videoWidth * scale), height: Math.round(video.videoHeight * scale) });
+  still.getContext("2d").drawImage(video, 0, 0, still.width, still.height);
+  const file = await new Promise((done) => still.toBlob(done, "image/jpeg", 0.8));
+  await api(`photo/${code}`, file).catch((error) => console.warn("Photo:", error.message));
+}
+
+/* ---- Under the television ---- */
+function panel() {
+  const { phase, step, me, players } = view;
+  if (phase === "lobby") return lobby();
+  if (phase === "over") return goodbye();
+  if (!step || phase === "finale") return phase === "finale" && view.winners.includes(me) ? [make("h2", { textContent: "You won! Put your head through the hole." })] : [];
+  if (phase === "judging") return [make("p", { textContent: "Chip is judging." })];
+  if (step.question) return phase === "intro" ? [make("h2", { textContent: step.question.question })] : [make("h2", { textContent: step.question.question }), make("div", { className: "options" }, ...step.question.options.map((option, i) => make("button", { type: "button", textContent: option, disabled: phase !== "act" || step.picked[me] !== null, className: [step.picked[me] === i && "mine", step.question.correct === i && "right"].filter(Boolean).join(" "), onclick: () => act("pick", { option: i }) })))];
+  if (phase === "reveal") return [];
+  if (step.kind === "dare") return dare();
+  return step.by === me ? explain() : guess(players[step.by]);
+}
+
+function lobby() {
+  const friend = view.players[1];
+  if (view.me !== 0) return [make("h2", { textContent: `You’re in. Waiting for ${view.players[0].name} to start.` }), make("p", { textContent: "Check you can see and hear each other." })];
+  if (friend) return [make("h2", { textContent: `${friend.name} is here!` }), make("p", { textContent: "Check you can see and hear each other. Keep this page open: it’s recording the show." }), make("div", { className: "row" }, button("Start the show", start))];
+  const link = location.href;
+  const share = button(navigator.share ? "Send the invite" : "Copy the invite", async () => {
+    try { if (navigator.share) await navigator.share({ title: "The Ugly Sweater Show", text: "I bet I can beat you.", url: link }); else { await navigator.clipboard.writeText(link); share.textContent = "Copied"; } } catch (error) { if (error.name !== "AbortError") complain("Select the link and copy it instead."); }
+  });
+  return [make("h2", { textContent: "Invite your friend" }), make("p", { textContent: "They don’t need an account. Only the first person with this link gets in." }), make("span", { className: "link", textContent: link }), make("div", { className: "row" }, share, button("Play against Chip instead", start, "quiet"))];
+}
+const start = (event) => { event.currentTarget.disabled = true; const one = event.currentTarget; void act("start", { alone: view.players.length < 2 }).then((went) => { if (!went) one.disabled = false; }); };
+
+function typed(placeholder, name, send) {
+  const box = make("input", { placeholder, maxLength: 200, autocomplete: "off", required: true, ariaLabel: placeholder });
+  const form = make("form", { onsubmit(event) { event.preventDefault(); const words = box.value; box.value = ""; send(words, form); } }, box, make("button", { className: "big", textContent: name }));
+  setTimeout(() => { if (view.phase === "act") box.focus({ preventScroll: true }); });
+  return form;
+}
+function explain() {
+  const { secret, heard: done } = view.step;
+  const about = [make("p", { className: "thing", textContent: secret.thing }), make("p", { textContent: `Explain it badly. Don’t say: ${[secret.thing, ...secret.banned].join(", ")}.` })];
+  if (view.phase !== "act") return about;
+  if (done) return [...about, make("p", { textContent: "Chip heard that." })];
+  if (canHear()) return [...about, make("div", { className: "row" }, button("I’m done talking", (event) => { event.currentTarget.disabled = true; void heard(); }))];
+  return [...about, typed("Type your terrible explanation", "Send", (words) => act("say", { words }))];
+}
+function guess({ name }) {
+  if (view.phase !== "act") return [make("h2", { textContent: `Get ready to guess.` })];
+  return [make("h2", { textContent: view.step.clue ?? `What is ${name} on about?` }), typed("Your guess", "Guess", (words) => act("guess", { words }))];
+}
+function dare() {
+  const { task, shown } = view.step;
+  const about = [make("h2", { textContent: task })];
+  if (view.phase !== "act") return about;
+  if (shown[view.me]) return [...about, make("p", { textContent: "Chip has your entry. Hold that thought." })];
+  if (canSee()) return [...about, make("p", { textContent: "Your photo is taken when the clock runs out." }), make("div", { className: "row" }, button("Take it now", (event) => { event.currentTarget.disabled = true; void photo(); }))];
+  return [...about, typed("No camera? Say what you’re doing", "Show Chip", (words) => act("tell", { words }))];
+}
+
+function goodbye() {
+  const { players, winners, me } = view;
+  const won = winners.includes(me);
+  const save = recording && make("a", { className: "big", href: recording.url, download: recording.file.name, textContent: "Save the recording", onclick() { recording.saved = true; } });
+  const about = tape ? "Developing the film…" : recording ? `It’s only on this device, so save it before you leave. ${Math.max(1, Math.round(recording.file.size / 1e6))} MB.` : `${players[0].name} has the recording. Ask nicely.`;
+  return [make("h2", { textContent: winners.length > 1 ? "A tie. You both wear it." : won ? "You won. We’re so sorry about the sweater." : `${players[winners[0]].name} won. You keep your dignity.` }), make("p", { textContent: about }), make("div", { className: "row" }, save, me === 0 && button("Play again", (event) => { if (recording && !recording.saved && !confirm("You haven’t saved the recording yet. Play again and lose it?")) return; start(event); }, "quiet"), make("a", { className: "quiet", href: "/", textContent: "New show" }))];
 }

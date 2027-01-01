@@ -5,59 +5,49 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { listen, ready, speak } from "./connectors.ts";
 import { Host } from "./host.ts";
-import { close, forget, isOver, judge, play, playing, pointsOf, Refused, skip, startShow, type Contestant } from "./show.ts";
 import type { Store } from "./store.ts";
+import { Refused, Studio, viewFor, type Room } from "./studio.ts";
 
 const PUBLIC = join(fileURLToPath(new URL(".", import.meta.url)), "../public");
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".txt": "text/plain; charset=utf-8" };
 const HEADERS = {
-  "content-security-policy": "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-  "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "permissions-policy": "camera=(), geolocation=(), microphone=(self)",
+  "content-security-policy": "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; connect-src 'self'",
+  "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "permissions-policy": "camera=(self), geolocation=(), microphone=(self)",
 };
 /** How much one day of a public page may cost. */
-export const LIMITS = { shows: 8, showsAnAddress: 40, rulings: 60, listens: 20, ai: Number(process.env.AI_A_DAY ?? 2000), voice: Number(process.env.VOICE_A_DAY ?? 3000) };
-const LONGEST_LIST = 1500;
-const LONGEST_PROOF = 400;
-const LONGEST_SOUND = 2_000_000;
+export const LIMITS = { shows: 12, showsAnAddress: 60, ai: Number(process.env.AI_A_DAY ?? 3000), voice: Number(process.env.VOICE_A_DAY ?? 6000) };
+const LONGEST_SOUND = 1_500_000;
+const LONGEST_PHOTO = 300_000;
+const HEARTBEAT = 15_000;
 const SOUND = /^audio\/(webm|mp4|ogg|mpeg|wav)\b/;
 
-export interface Voice { speak: typeof speak; listen: typeof listen }
+export interface About { store: Store; host?: Host; voice?: { speak: typeof speak; listen: typeof listen }; pace?: number }
 
-export function makeApp(store: Store, host = new Host(), voice: Voice = { speak, listen }, understudy = new Host(() => Promise.reject(new Error("today's AI limit is reached")))) {
-  // One thing at a time for each contestant, so a double tap can't play a round twice.
-  const busy = new Set<string>();
-  const hostNow = () => (store.use("ai", LIMITS.ai) ? host : understudy);
+export function makeApp({ store, host = new Host(), voice = { speak, listen }, pace = 1 }: About) {
+  const understudy = new Host(() => Promise.reject(new Error("today's AI limit is reached")));
+  const live = new Map<string, Map<string, ServerResponse>>();
+  const here = (room: Room) => room.players.map(({ id }) => live.get(room.code)?.has(id) === true);
+  const send = (line: ServerResponse, what: string, body: unknown) => line.write(`event: ${what}\ndata: ${JSON.stringify(body)}\n\n`);
+  const tell = (room: Room) => { for (const [seat, line] of live.get(room.code) ?? []) send(line, "show", viewFor(room, room.players.findIndex(({ id }) => id === seat), here(room))); };
+  const studio = new Studio({
+    store, pace, changed: tell, here: (code) => (live.get(code)?.size ?? 0) > 0,
+    host: () => (store.use("ai", LIMITS.ai) ? host : understudy),
+    speak: (words) => (store.use("voice", LIMITS.voice) ? voice.speak(words) : Promise.reject(new Error("today's voice limit is reached"))),
+  });
+  const allowShow = (seat: string, from: string) => { if (!store.use(`shows:${seat}`, LIMITS.shows) || !store.use(`shows:${from}`, LIMITS.showsAnAddress)) throw new Refused("Chip has done all his shows for today. His voice needs a rest. Come back tomorrow.", 429); };
+  const agreed = (body: Body) => { if (body.agreed !== true) throw new Refused("Tick the box first, so Chip knows you're happy to be on television.", 400); };
 
-  const view = (id: string, who: Contestant) => {
-    const say = (words: string | null) => (words ? { words, sound: store.addLine(id, words) } : null);
-    return {
-      show: who.show && {
-        ...who.show, opening: say(who.show.opening), finale: say(who.show.finale), points: pointsOf(who.show), over: isOver(who.show),
-        rounds: who.show.rounds.map((round) => ({ ...round, intro: say(round.intro), late: say(round.late), verdict: say(round.verdict) })),
-      },
-      dodged: who.dodged, wardrobe: who.wardrobe, coldOpen: say(who.coldOpen), now: Date.now(),
-    };
+  type Body = Record<string, unknown>;
+  /** Everything a player can do in a show they're in. */
+  const moves: Record<string, (room: Room, seat: string, body: Body, from: string) => void> = {
+    start(room, seat, body, from) { studio.placeOf(room, seat); allowShow(seat, from); studio.start(room, seat, body.alone === true); },
+    pick: (room, seat, body) => studio.pick(room, seat, Number(body.option)),
+    guess: (room, seat, body) => studio.guess(room, seat, words(body.words, 60, "Type a guess first.")),
+    say: (room, seat, body) => studio.hear(room, seat, typeof body.words === "string" ? body.words.trim().slice(0, 800) : ""),
+    tell: (room, seat, body) => studio.show(room, seat, { words: words(body.words, 200, "Tell Chip what you're doing.") }),
+    // Passed straight to the other player and never kept: how the two browsers find each other for the video.
+    signal(room, seat, body) { const me = studio.placeOf(room, seat); const other = room.players[1 - me]; const line = other && live.get(room.code)?.get(other.id); if (line) send(line, "signal", body); },
   };
-
-  const actions: Record<string, (id: string, body: Record<string, unknown>, from: string) => Promise<Contestant>> = {
-    async start(id, body, from) {
-      const list = words(body.list, LONGEST_LIST, "Tell Chip at least one thing you have to do.");
-      const day = typeof body.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.day) ? body.day : new Date().toISOString().slice(0, 10);
-      if (!store.use(`shows:${id}`, LIMITS.shows) || !store.use(`shows:${from}`, LIMITS.showsAnAddress)) throw new Refused("Chip has done all his shows for today. His voice needs a rest. Come back tomorrow.", 429);
-      const { opening, rounds } = await hostNow().writeShow(list, store.get(id).dodged);
-      return startShow(store.get(id), day, opening, rounds);
-    },
-    play: async (id, body) => play(store.get(id), key(body), Date.now()),
-    async done(id, body) {
-      const round = playing(store.get(id), key(body));
-      const proof = words(body.proof, LONGEST_PROOF, "Tell Chip what you did. A few words will do.");
-      if (!store.use(`rulings:${id}`, LIMITS.rulings)) throw new Refused("That's enough rulings for one day.", 429);
-      return finish(judge(store.get(id), round.id, await hostNow().judge(round, proof)));
-    },
-    skip: async (id, body) => finish(skip(store.get(id), key(body))),
-    forget: async (id, body) => forget(store.get(id), words(body.task, 200, "Which one?")),
-  };
-  const finish = async (who: Contestant) => (who.show && isOver(who.show) && !who.show.finale ? close(who, await hostNow().finale(who.show)) : who);
 
   async function answer(request: IncomingMessage, response: ServerResponse) {
     const { pathname } = new URL(request.url ?? "/", "http://here");
@@ -65,44 +55,81 @@ export function makeApp(store: Store, host = new Host(), voice: Voice = { speak,
     if (pathname === "/api/health") return json(response, 200, { ok: true, connectors: await ready() });
     if (!pathname.startsWith("/api/")) return page(pathname, method, response);
 
-    const id = contestant(request, response);
-    const [, , what = "", rest = ""] = pathname.split("/");
-    if (method === "GET" && what === "show") return json(response, 200, view(id, store.get(id)));
-    if (method === "GET" && what === "say") return say(id, rest, response);
+    const seat = contestant(request, response);
+    const [, , what = "", code = "", rest = ""] = pathname.split("/");
+    if (method === "GET") {
+      if (what === "me") return json(response, 200, { greeting: store.seat(seat).greeting, past: store.seat(seat).past });
+      if (what === "look") { const room = studio.get(code); return json(response, 200, { by: room.players[0]!.name, game: room.game, rounds: room.rounds, theme: room.theme, mine: room.players.some(({ id }) => id === seat), full: room.players.length > 1 }); }
+      if (what === "live") return watch(studio.get(code), seat, response);
+      if (what === "sound") { const room = studio.get(code); studio.placeOf(room, seat); return sound(room, rest, response); }
+      throw new Refused("No such thing.", 404);
+    }
     if (method !== "POST") throw new Refused("Not that way.", 405);
     // Another site can't make somebody's browser play for them.
     if (request.headers["sec-fetch-site"] && request.headers["sec-fetch-site"] !== "same-origin") throw new Refused("Not from there.", 403);
 
-    if (what === "listen") {
-      const type = request.headers["content-type"] ?? "";
-      if (!SOUND.test(type)) throw new Refused("Chip can't listen to that.", 415);
-      const sound = await read(request, LONGEST_SOUND);
-      if (!store.use(`listens:${id}`, LIMITS.listens) || !store.use("voice", LIMITS.voice)) throw new Refused("Chip's ears are tired. Please type it.", 429);
-      try { return json(response, 200, { heard: (await voice.listen(sound, type)).slice(0, LONGEST_LIST) }); } catch (error) { warn("Listening failed", error); throw new Refused("Chip couldn't hear that. Please type it.", 503); }
+    const type = request.headers["content-type"] ?? "";
+    if (what === "hear") return hear(request, response, studio.get(code), seat, type);
+    if (what === "photo") {
+      const room = studio.get(code);
+      if (type !== "image/jpeg") throw new Refused("Chip can't look at that.", 415);
+      const photo = await read(request, LONGEST_PHOTO);
+      if (photo[0] !== 0xff || photo[1] !== 0xd8) throw new Refused("That isn't a photo.", 415);
+      studio.show(room, seat, { photo: Buffer.from(photo).toString("base64") });
+      return json(response, 200, {});
     }
-    if (!(request.headers["content-type"] ?? "").startsWith("application/json")) throw new Refused("Send JSON.", 415);
-    const body = parse(await read(request, 10_000));
-    if (what === "leave") { store.remove(id); return json(response, 200, view(id, store.get(id))); }
-    const action = Object.hasOwn(actions, what) ? actions[what] : undefined;
-    if (!action) throw new Refused("No such thing.", 404);
-    if (busy.has(id)) throw new Refused("One thing at a time, superstar.");
-    busy.add(id);
-    try {
-      const who = await action(id, body, visitor(request));
-      store.put(id, who);
-      json(response, 200, view(id, who));
-    } finally { busy.delete(id); }
+    if (!type.startsWith("application/json")) throw new Refused("Send JSON.", 415);
+    const body = parse(await read(request, 30_000));
+    if (what === "open") {
+      agreed(body);
+      const room = studio.open(seat, { name: words(body.name, 20, "What should Chip call you?"), game: String(body.game), rounds: Number(body.rounds), theme: typeof body.theme === "string" ? body.theme.trim().slice(0, 120) : "" });
+      return json(response, 200, { code: room.code });
+    }
+    if (what === "forget") { store.forgetSeat(seat); return json(response, 200, {}); }
+    const room = studio.get(code);
+    if (what === "join") { agreed(body); studio.join(code, seat, words(body.name, 20, "What should Chip call you?")); return json(response, 200, { code }); }
+    const move = Object.hasOwn(moves, what) ? moves[what] : undefined;
+    if (!move) throw new Refused("No such thing.", 404);
+    move(room, seat, body, visitor(request));
+    json(response, 200, {});
   }
 
-  async function say(id: string, hash: string, response: ServerResponse) {
-    const line = store.line(id, hash);
-    if (!line) throw new Refused("Chip never said that.", 404);
-    let audio = line.audio;
-    if (!audio) {
-      if (!store.use("voice", LIMITS.voice)) throw new Refused("Chip has lost his voice.", 503);
-      try { audio = await voice.speak(line.words); } catch (error) { warn("Speaking failed", error); throw new Refused("Chip has lost his voice.", 503); }
-      store.keepAudio(hash, audio);
-    }
+  async function hear(request: IncomingMessage, response: ServerResponse, room: Room, seat: string, type: string) {
+    if (!SOUND.test(type)) throw new Refused("Chip can't listen to that.", 415);
+    studio.placeOf(room, seat);
+    const step = room.steps[room.at];
+    if (step?.kind !== "badly" || room.heard !== null) throw new Refused("Chip isn't listening right now.");
+    const recording = await read(request, LONGEST_SOUND);
+    let heard = "";
+    if (store.use("voice", LIMITS.voice)) try { heard = (await voice.listen(recording, type)).slice(0, 800); } catch (error) { warn("Listening failed", error); }
+    // By now the show may have gone on to the next step.
+    if (room.steps[room.at] === step) studio.hear(room, seat, heard);
+    json(response, 200, {});
+  }
+
+  /** An open line to one player. While it's open the Sprite stays awake. */
+  function watch(room: Room, seat: string, response: ServerResponse) {
+    studio.placeOf(room, seat);
+    response.writeHead(200, { ...HEADERS, "content-type": "text/event-stream", "cache-control": "no-store, no-transform", "x-accel-buffering": "no" });
+    const lines = live.get(room.code) ?? new Map<string, ServerResponse>();
+    lines.get(seat)?.end();
+    live.set(room.code, lines.set(seat, response));
+    const beat = setInterval(() => response.write(": still here\n\n"), HEARTBEAT);
+    response.on("close", () => {
+      clearInterval(beat);
+      if (lines.get(seat) !== response) return;
+      lines.delete(seat);
+      if (lines.size === 0) live.delete(room.code);
+      tell(room);
+    });
+    studio.back(room);
+    tell(room);
+    for (const [other, line] of lines) if (other !== seat) send(line, "signal", { hello: true });
+  }
+
+  function sound(room: Room, hash: string, response: ServerResponse) {
+    const audio = store.line(room.code, hash)?.audio;
+    if (!audio) throw new Refused("Chip never said that.", 404);
     response.writeHead(200, { ...HEADERS, "content-type": "audio/mpeg", "content-length": audio.byteLength, "cache-control": "private, max-age=86400" }).end(audio);
   }
 
@@ -118,12 +145,11 @@ export function makeApp(store: Store, host = new Host(), voice: Voice = { speak,
 
 const warn = (what: string, error: unknown) => console.warn(`${what}: ${error instanceof Error ? error.message : "unknown"}`);
 const json = (response: ServerResponse, status: number, body: unknown) => { response.writeHead(status, { ...HEADERS, "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body)); };
-const key = (body: Record<string, unknown>) => String(body.round ?? "");
 
 function words(value: unknown, most: number, otherwise: string) {
   const clean = typeof value === "string" ? value.trim() : "";
   if (!clean) throw new Refused(otherwise, 400);
-  if (clean.length > most) throw new Refused(`That's too long for television. Keep it under ${most} letters.`, 400);
+  if (clean.length > most) throw new Refused(`That's too long for television. Keep it under ${most + 1} letters.`, 400);
   return clean;
 }
 function parse(bytes: Uint8Array): Record<string, unknown> {

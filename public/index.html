@@ -3,90 +3,64 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sleigh My Day: your to-do list is a game show now</title>
-<meta name="description" content="Tell Chip Tinsel what you have to do. He turns it into a tacky game show and knits you a sweater out of it.">
+<title>The Ugly Sweater Show: your own AI game show host</title>
+<meta name="description" content="Pick a game, invite a friend, play on camera. Chip Tinsel hosts, judges and knits. You keep the recording.">
 <meta name="theme-color" content="#0d0416">
+<meta name="referrer" content="no-referrer">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/unbounded.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<svg class="props" aria-hidden="true" width="0" height="0">
-  <defs>
-    <pattern id="sequins" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#7a0fa0"/><circle cx="3" cy="3" r="2.6" fill="#c04be8"/><circle cx="9" cy="9" r="2.6" fill="#ff8c00"/><circle cx="9" cy="3" r="1.6" fill="#f7c8ff"/><circle cx="3" cy="9" r="1.6" fill="#4b0565"/></pattern>
-    <symbol id="chip" viewBox="0 0 300 400">
-      <path d="M95 300 80 385q-2 12 12 12h34q10 0 11-11l8-62h10l8 62q1 11 11 11h34q14 0 12-12l-15-85z" fill="#b8642a" stroke="#6b3410" stroke-width="5"/>
-      <path d="M88 380q12-9 22 0t22 0M168 380q12-9 22 0t22 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
-      <path class="arm" d="M218 218q42-12 54-62 5-20-13-23-15-2-19 14-7 27-33 32z" fill="url(#sequins)" stroke="#4b0565" stroke-width="5"/>
-      <circle class="arm" cx="259" cy="131" r="20" fill="#b8642a" stroke="#6b3410" stroke-width="5"/>
-      <path d="M92 186q58-20 116 0l22 34-12 98q-68 20-136 0l-12-98z" fill="url(#sequins)" stroke="#4b0565" stroke-width="5"/>
-      <path d="M124 184h52l-26 92z" fill="#fff"/><path d="m124 182-22 22 26 20-8 14 30 44-22-98zM176 182l22 22-26 20 8 14-30 44 22-98z" fill="#ffc93c" stroke="#a85600" stroke-width="3" stroke-linejoin="round"/>
-      <circle cx="150" cy="292" r="6" fill="#ffc93c"/><circle cx="150" cy="310" r="6" fill="#ffc93c"/>
-      <path d="M82 218q-44 14-38 62 3 18 20 22l42 2-2-34-24-4q-2-16 16-20z" fill="url(#sequins)" stroke="#4b0565" stroke-width="5"/>
-      <g class="mic"><path d="m114 292 14-60 14 4-14 60z" fill="#2a2230"/><circle cx="137" cy="222" r="17" fill="#c9c4d0" stroke="#6d6677" stroke-width="4"/><path d="M125 214h24M123 224h28M137 206v33" stroke="#6d6677" stroke-width="2"/></g>
-      <circle cx="112" cy="288" r="19" fill="#b8642a" stroke="#6b3410" stroke-width="5"/>
-      <circle cx="150" cy="104" r="76" fill="#c8712f" stroke="#6b3410" stroke-width="5"/>
-      <circle cx="100" cy="122" r="12" fill="#ff7f8e" opacity=".7"/><circle cx="200" cy="122" r="12" fill="#ff7f8e" opacity=".7"/>
-      <g class="eyes"><ellipse cx="124" cy="94" rx="13" ry="16" fill="#fff"/><ellipse cx="176" cy="94" rx="13" ry="16" fill="#fff"/><circle cx="127" cy="97" r="7" fill="#2a1206"/><circle cx="179" cy="97" r="7" fill="#2a1206"/><circle cx="129" cy="94" r="2.5" fill="#fff"/><circle cx="181" cy="94" r="2.5" fill="#fff"/></g>
-      <path d="M106 72q16-13 32-3M194 66q-16-9-30 4" fill="none" stroke="#3b1a08" stroke-width="7" stroke-linecap="round"/>
-      <g class="mouth"><path d="M116 120q34 10 68 0-3 34-34 34t-34-34z" fill="#5d0f18"/><path d="M119 122q31 9 62 0l-3 12q-28 7-56 0z" fill="#fff"/></g>
-      <path d="M74 84q-14-54 40-64 22-22 58-10 50 2 56 48 2 14-4 28-10-26-34-26-34 6-60-10-34 6-56 34z" fill="#f2a900" stroke="#a85600" stroke-width="5" stroke-linejoin="round"/><path d="M98 50q22-20 46-18M150 28q34-6 56 20" fill="none" stroke="#ffd96b" stroke-width="5" stroke-linecap="round"/>
-      <path d="m150 186-34-15v32zM150 186l34-15v32z" fill="#0fa958" stroke="#065c2e" stroke-width="4" stroke-linejoin="round"/><circle cx="150" cy="186" r="9" fill="#e0182d"/>
-    </symbol>
-  </defs>
-</svg>
-
-<header>
-  <a class="logo" href="/">Sleigh My Day</a>
-  <button id="sound" class="quiet" type="button" aria-pressed="true">Chip’s voice: on</button>
-</header>
+<header><a class="logo" href="/">The Ugly Sweater Show</a></header>
 <div class="bulbs" aria-hidden="true"></div>
 
-<main id="main" tabindex="-1">
+<main>
   <section id="home">
     <div class="hero">
       <div>
-        <h1>Your to-do list is a <em>game show</em> now.</h1>
-        <p class="lead">Tell Chip what you have to do. He opens every round with a head start, and knits what you finish into a truly terrible sweater.</p>
-        <p id="cold" class="cold" hidden></p>
-        <form id="list-form">
-          <label for="list">What do you have to do today?</label>
-          <textarea id="list" rows="4" maxlength="1500" placeholder="Reply to my landlord about the leak, do the dishes, book a haircut…" required></textarea>
-          <div id="dodged" class="chips" hidden></div>
-          <div class="row">
-            <button id="go" class="big" type="submit">Start the show</button>
-            <button id="talk" class="quiet" type="button">Say it instead</button>
-            <button id="example" class="quiet" type="button">Use an example day</button>
+        <h1 id="headline">Your own <em>game show.</em> Your own terrible host.</h1>
+        <p id="lead" class="lead">Pick a game and invite a friend. Chip Tinsel gives the tasks, judges you both on camera and knits the winner a sweater. You keep the recording.</p>
+        <p id="greeting" class="greeting" hidden></p>
+        <form id="desk">
+          <label for="name">Your name</label>
+          <input id="name" maxlength="20" autocomplete="given-name" required>
+          <div id="choices">
+            <fieldset class="games">
+              <legend>Game</legend>
+              <label><input type="radio" name="game" value="mix" checked><b>A bit of everything</b><span>One of each, in turn</span></label>
+              <label><input type="radio" name="game" value="badly"><b>Explain it badly</b><span>Say it terribly, they guess</span></label>
+              <label><input type="radio" name="game" value="dare"><b>Do it on camera</b><span>Silly tasks, judged by photo</span></label>
+              <label><input type="radio" name="game" value="quiz"><b>Quick quiz</b><span>Right is good, fast is better</span></label>
+            </fieldset>
+            <fieldset class="rounds">
+              <legend>Rounds</legend>
+              <label><input type="radio" name="rounds" value="1"><b>1</b></label>
+              <label><input type="radio" name="rounds" value="3" checked><b>3</b></label>
+              <label><input type="radio" name="rounds" value="5"><b>5</b></label>
+            </fieldset>
+            <label for="theme">Theme, if you like</label>
+            <input id="theme" maxlength="120" placeholder="Nineties music, Lagos traffic, our terrible cooking" autocomplete="off">
           </div>
-          <p class="small">Your list goes to Google’s and Deepgram’s AI to write and voice the show, so leave out secrets. It’s forgotten after 30 days away, or right now if you <button id="leave" class="text" type="button">erase everything</button>.</p>
+          <label class="agree"><input id="agreed" type="checkbox" required><span>I’m 18 or over, and I’m happy to be filmed. The recording stays on the players’ own devices. Google’s and Deepgram’s AI hear my explanations and see one photo from each camera challenge.</span></label>
+          <button id="go" class="big" type="submit">Open the studio</button>
         </form>
       </div>
-      <figure class="set" aria-hidden="true">
-        <canvas id="sample" width="704" height="560"></canvas>
-        <svg class="chip"><use href="#chip"/></svg>
-      </figure>
+      <figure class="set" aria-hidden="true"><canvas id="sample" width="704" height="560"></canvas><img src="/chip.svg" alt=""></figure>
     </div>
-    <ol class="how">
-      <li><b>1</b><h2>Spill it</h2><p>Type or say your day, in any order, as messy as it is.</p></li>
-      <li><b>2</b><h2>Get a head start</h2><p>Each round opens with work already done: the message drafted, or the first moves laid out.</p></li>
-      <li><b>3</b><h2>Win knitwear</h2><p>Done things become pictures on your sweater. Skipped things become coal. Chip remembers those.</p></li>
-    </ol>
-    <section id="wardrobe" hidden><h2>Your wardrobe</h2><div class="rack"></div></section>
+    <section id="past" hidden><h2>Chip remembers</h2><ul></ul><button id="forget" class="quiet" type="button">Make him forget me</button></section>
   </section>
 
-  <section id="show" hidden>
-    <div class="stage">
-      <div class="host"><svg class="chip" aria-hidden="true"><use href="#chip"/></svg><p id="bubble" class="bubble" aria-live="polite"></p></div>
-      <div id="card" class="card"></div>
-    </div>
-    <aside class="knitting">
-      <canvas id="sweater" width="704" height="560" role="img"></canvas>
-      <p class="score"><b id="points">0</b> points <span id="progress"></span></p>
-    </aside>
+  <section id="studio" hidden>
+    <h1 class="unseen">The studio</h1>
+    <canvas id="tv" width="1280" height="720" role="img" aria-label="The show: both players on camera, with Chip between them"></canvas>
+    <div id="panel" class="panel"></div>
+    <p id="caption" class="unseen" aria-live="polite"></p>
   </section>
+  <div id="players" class="unseen" aria-hidden="true"><video id="mine" muted playsinline autoplay></video><video id="theirs" playsinline autoplay></video></div>
   <p id="problem" class="problem" role="alert" hidden></p>
 </main>
-<footer><p>Chip lives on a <a href="https://fly.io/sprites">Fly.io Sprite</a>. He sleeps when you’re not here, like everybody in television.</p></footer>
+<footer><p>Chip lives on a <a href="https://fly.io/sprites">Fly.io Sprite</a>. He sleeps when nobody’s playing, like everybody in television.</p></footer>
 </body>
 </html>
